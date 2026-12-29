@@ -4,6 +4,7 @@ import type { Answer, Question } from './analysis.worker.ts'
 import { Gallery } from './gallery.ts'
 import { GalleryError, decode, flowerOf, isMine, remove, save, type Entry } from './gallery-store.ts'
 import { buildKey } from './key.ts'
+import { relabel, tell } from './note.ts'
 import type { LiveLine } from './live-line.ts'
 import { Microphone, MicrophoneError } from './microphone.ts'
 import { fetchLetter, type Payload, type Recording } from './payload.ts'
@@ -62,7 +63,7 @@ function start() {
     stage.pen = { kind: 'following', at: wall => current.now(wall) }
     current.play(from).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === 'AbortError') return
-      find('note').textContent = 'This browser could not play the recording. Try Safari or Chrome.'
+      tell('This browser could not play the recording. Try Safari or Chrome.')
       stage.pen = { kind: 'drawn' }
     })
   }
@@ -118,8 +119,7 @@ function start() {
     if (e.key === ' ' && inScene('flower')) { toggle(); e.preventDefault() }
   })
   find('photo').addEventListener('click', async () => {
-    const note = find('note')
-    note.textContent = 'Developing'
+    tell('Developing')
     await new Promise(r => setTimeout(r, 60))
     try {
       if (!key) return
@@ -131,10 +131,9 @@ function start() {
       link.download = 'voice-flower.png'
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
-      note.textContent = 'Photo saved.'
-      setTimeout(() => { note.textContent = '' }, 3000)
+      tell('Photo saved.', true)
     } catch {
-      note.textContent = 'This device could not make a photo. Take a screenshot instead.'
+      tell('This device could not make a photo. Take a screenshot instead.')
     }
   })
 
@@ -256,7 +255,7 @@ interface Grown { voice: Voice; recording: Recording; line: LiveLine; print: Flo
 /** Everything to do with other people's flowers: looking round them, adding yours, and taking it away again. */
 function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof start>, own: () => Grown | null, leave: () => void) {
   let looking: Entry | null = null
-  const adding = find<HTMLButtonElement>('add'), visiting = find('visit'), note = find('note')
+  const adding = find<HTMLButtonElement>('add'), visiting = find('visit')
   const gallery = new Gallery(find('gallery'), entry => {
     gallery.leave()
     looking = entry
@@ -269,7 +268,6 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     open()
     explain()
   })
-  const say = (words: string) => { note.textContent = words }
 
   /* Which buttons make sense depends on whose flower it is. */
   const show = () => {
@@ -277,7 +275,7 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     adding.hidden = !!looking
     find('remove').hidden = !looking || !isMine(looking.id)
     visiting.textContent = looking ? 'Back to the gallery' : 'Gallery'
-    say('')
+    tell('')
   }
   const enter = (highlight?: string) => {
     hush()
@@ -306,7 +304,7 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
   const offer = () => {
     const mine = own()
     adding.disabled = false
-    adding.textContent = mine?.entry ? 'See it in the gallery' : mine && flowerOf(mine.print) ? 'Replace mine in the gallery' : 'Add to the gallery'
+    relabel(adding, mine?.entry ? 'See it in the gallery' : mine && flowerOf(mine.print) ? 'Replace mine in the gallery' : 'Add to the gallery')
   }
   adding.addEventListener('click', async () => {
     const mine = own()
@@ -314,13 +312,13 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     if (mine.entry) return enter(mine.entry.id)
     const replacing = flowerOf(mine.print) !== null
     adding.disabled = true
-    adding.textContent = replacing ? 'Replacing' : 'Adding'
+    relabel(adding, replacing ? 'Replacing' : 'Adding')
     try {
       mine.entry = await save(mine.voice, mine.print)
       gallery.put(mine.entry)
-      say(replacing ? 'Replaced. Your last one is gone.' : 'Added. Only the numbers that draw it were saved, never your voice.')
+      tell(replacing ? 'Replaced.' : 'Added.', true)
     } catch (error) {
-      say(error instanceof GalleryError ? error.message : 'It could not be added. Try again in a moment.')
+      tell(error instanceof GalleryError ? error.message : 'It could not be added. Try again in a moment.')
     }
     offer()
   })
@@ -333,7 +331,7 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
       if (mine?.entry?.id === id) mine.entry = null
       enter()
     } catch (error) {
-      say(error instanceof GalleryError ? error.message : 'It could not be removed. Try again in a moment.')
+      tell(error instanceof GalleryError ? error.message : 'It could not be removed. Try again in a moment.')
     }
   })
   return { enter, offer }

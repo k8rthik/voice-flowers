@@ -45,8 +45,11 @@ nav a:hover, nav button:hover { color: var(--ink); }
 #play svg { width: 26px; fill: currentColor; display: block; margin: auto; }
 .on-playing, [data-playing] .on-paused { display: none; }
 [data-playing] .on-playing { display: inline; }
-#note { flex-basis: 100%; text-align: center; color: var(--soft); }
-#note:empty { display: none; }
+#controls #add { white-space: nowrap; }
+/* Above the buttons rather than among them, so they stay put when it comes and goes. */
+#note { position: absolute; left: 1.5rem; right: 1.5rem; bottom: 100%; padding-bottom: 0.2rem; text-align: center; pointer-events: none; opacity: 0; transform: translateY(0.5rem); }
+#note.said { opacity: 1; transform: none; }
+#note, #note.said { transition: opacity 0.45s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 #key { position: fixed; top: 0; right: 0; bottom: 0; width: 24rem; padding: 1.4rem 1.75rem 2rem; overflow-y: auto; overscroll-behavior: contain; opacity: 0; transform: translateX(1.5rem); visibility: hidden; transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.5s; }
 [data-key] #key { opacity: 1; transform: none; visibility: visible; }
