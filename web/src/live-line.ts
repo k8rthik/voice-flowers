@@ -1,5 +1,5 @@
 import { percentile } from './analysis/traits.ts'
-import { Ribbon, across } from './ribbon.ts'
+import { Ribbon, across, completeLap } from './ribbon.ts'
 
 const LOUD_RANGE = 30
 /** Of the last tenth of a second, how much must be voiced to count as talking and not a click or a breath. */
@@ -22,6 +22,9 @@ export class LiveLine {
 
   /** Loudness as the petals feel it. */
   get swell() { return this.ribbon.length ? this.ribbon.open[this.ribbon.length - 1] : 0 }
+
+  /** They have finished talking. The pen carries on round to where it started. */
+  finish() { completeLap(this.ribbon) }
 
   push(hz: number, level: number) {
     let step = hz > 0 ? 12 * Math.log2(hz) : NaN

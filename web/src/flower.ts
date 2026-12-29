@@ -7,7 +7,7 @@ import { dotFragment, dotVertex, finishFragment, lineFragment, lineVertex, silkF
 import { MOST_RINGS, oklch, shapeOf, type Form, type Rgb, type Ring } from './form.ts'
 import { LineGeometry } from './line.ts'
 import type { LiveLine } from './live-line.ts'
-import { loopOf, loopSpan } from './ribbon.ts'
+import { loopOf } from './ribbon.ts'
 import { TRACE_RATE, type Line } from './trace.ts'
 
 /** Everything that decides one image. The same moment always draws the same picture. */
@@ -19,7 +19,6 @@ export interface Moment {
   drawn: number         // seconds of the line drawn so far, from the first sound
   lap: number           // seconds that fill one lap of the circle
   pinch: number         // 1 while the ribbon is running through the pen
-  settle: number        // 0 shows the line as first drawn live, 1 as finished
   ahead: number         // how visible the rest of the line is
   swell: number         // how strongly the petals by the pen respond
   listening: number     // 1 while a voice plays; the rest of the flower dims
@@ -116,7 +115,7 @@ export class Flower {
     const empty = () => new THREE.BufferGeometry()
     this.veil = new THREE.Mesh(empty(), threads(1))
     this.silk = new THREE.Mesh(empty(), threads(0))
-    this.line = new THREE.Mesh(empty(), material(lineVertex, lineFragment, { uCentre: u(4), uDrawn: u(0), uShow: u(0), uAhead: u(0), uSettle: u(1), uTwist: u(TURNING), uTurning: u(TURNING), uHair: u(0.003), uPinch: u(0), uEdge: u(new THREE.Vector3(1, 1, 1)), uLap: u(1), uArc: u(new THREE.Vector2(...ARC)) }))
+    this.line = new THREE.Mesh(empty(), material(lineVertex, lineFragment, { uCentre: u(4), uDrawn: u(0), uShow: u(0), uAhead: u(0), uTwist: u(TURNING), uHair: u(0.003), uPinch: u(0), uEdge: u(new THREE.Vector3(1, 1, 1)), uLap: u(1), uArc: u(new THREE.Vector2(...ARC)) }))
     const seeds = Array.from({ length: 700 }, (_, i) => { const r = 0.0064 * Math.sqrt(i), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r, 0.2 - r * r * 2.8, 1.4 + (i % 5) * 0.2] })
     this.heart = new THREE.Points(empty().setAttribute('grain', new THREE.Float32BufferAttribute(seeds.flat(), 4)), material(dotVertex, dotFragment, {}))
     this.heart.geometry.setDrawRange(0, seeds.length)
@@ -163,18 +162,19 @@ export class Flower {
     this.veil.material.uniforms.uGain.value = 0.0045 * gain * 0.6
   }
 
-  /** The finished line for a recording, and how it looked while it was being drawn, if it was. */
-  trace(trace: Line, live?: LiveLine) {
-    const loop = loopOf(trace), seconds = loop.length / TRACE_RATE, shift = live ? loopSpan(trace)[0] - live.waited : 0
-    /* A whole number of half turns, so the ribbon is the same way up where the circle closes. */
-    this.line.material.uniforms.uTwist.value = (TAU * Math.max(1, Math.round((TURNING * seconds) / TAU))) / seconds
-    this.replace(this.line, new LineGeometry(loop.length, loop, live?.ribbon, shift))
-    this.line.visible = true
+  /** The finished line for a recording. */
+  trace(trace: Line) {
+    const loop = loopOf(trace)
+    this.draws(new LineGeometry(loop.length, loop), loop.length)
   }
+  /** An empty line, with room for this many points in a lap, to be drawn as someone talks. */
+  beginLine(points: number) { this.draws(new LineGeometry(points), points) }
 
-  /** Start an empty line to be drawn as someone talks. */
-  beginLine(points: number) {
-    this.replace(this.line, new LineGeometry(points))
+  private draws(line: LineGeometry, points: number) {
+    /* A whole number of turns, so the ribbon is the same way up where the circle closes. */
+    const seconds = points / TRACE_RATE
+    this.line.material.uniforms.uTwist.value = (TAU * Math.max(1, Math.round((TURNING * seconds) / TAU))) / seconds
+    this.replace(this.line, line)
     this.line.visible = true
   }
   extendLine(live: LiveLine) { (this.line.geometry as LineGeometry).extend(live.ribbon) }
@@ -221,7 +221,7 @@ export class Flower {
     s.uPen.value.set(ARC[0] - (ARC[1] * m.drawn) / m.lap, m.swell, m.listening, m.swell * m.listening)
     s.uFocalDepth.value = distance - 0.2
     l.uCentre.value = distance
-    l.uDrawn.value = m.drawn; l.uLap.value = m.lap; l.uSettle.value = m.settle; l.uShow.value = m.line; l.uAhead.value = m.ahead; l.uPinch.value = m.pinch
+    l.uDrawn.value = m.drawn; l.uLap.value = m.lap; l.uShow.value = m.line; l.uAhead.value = m.ahead; l.uPinch.value = m.pinch
     this.composer.render()
   }
 

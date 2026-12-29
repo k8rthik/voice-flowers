@@ -2,6 +2,7 @@ import { lowCut } from './analysis/lowcut.ts'
 import { downsampler } from './analysis/downsample.ts'
 import { HOP, PitchFinder, SAMPLE_RATE } from './analysis/pitch.ts'
 import { LiveLine } from './live-line.ts'
+import { HOMECOMING } from './ribbon.ts'
 import { TRACE_RATE } from './trace.ts'
 
 const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor {
@@ -32,7 +33,7 @@ export class Microphone {
   private readonly thin: (chunk: Float32Array) => void
 
   private constructor(private readonly stream: MediaStream, private readonly context: AudioContext, longest: number) {
-    this.line = new LiveLine(Math.ceil(longest * TRACE_RATE))
+    this.line = new LiveLine(Math.ceil((longest + HOMECOMING) * TRACE_RATE))
     const cut = lowCut()
     this.thin = downsampler(context.sampleRate, SAMPLE_RATE, x => {
       if (this.filled === this.quick.length) { const more = new Float32Array(this.quick.length * 2); more.set(this.quick); this.quick = more }

@@ -29,23 +29,20 @@ class Fields {
 /** One strand's worth of points, 100 a second, drawn once for every strand. The shader decides where each strand runs. */
 export class LineGeometry extends THREE.InstancedBufferGeometry {
   private written = 0
-  private readonly now: Fields
+  private readonly fields: Fields
 
-  /** A finished loop, optionally remembering how it looked while being drawn live, some frames earlier or later. */
-  constructor(points: number, finished?: Ribbon, live?: Ribbon, shift = 0) {
+  /** A finished loop, or room for one to be drawn into. */
+  constructor(points: number, finished?: Ribbon) {
     super()
     const when = new Float32Array(points * 4), index: number[] = []
-    this.now = new Fields(points, finished ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage)
-    const was = finished && live?.length ? new Fields(points, THREE.StaticDrawUsage) : this.now
+    this.fields = new Fields(points, finished ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage)
     for (let i = 0; i < points; i++) {
       when.set([i / TRACE_RATE, -1, i / TRACE_RATE, 1], i * 4)
-      if (finished) this.now.write(i, finished, i)
-      if (was !== this.now) was.write(i, live!, i + shift)
+      if (finished) this.fields.write(i, finished, i)
       if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2)
     }
     this.setAttribute('when', new THREE.BufferAttribute(when, 2))
-    this.setAttribute('nowPlace', this.now.place); this.setAttribute('nowSpeed', this.now.speed); this.setAttribute('nowOpen', this.now.open)
-    this.setAttribute('wasPlace', was.place); this.setAttribute('wasSpeed', was.speed); this.setAttribute('wasOpen', was.open)
+    this.setAttribute('place', this.fields.place); this.setAttribute('speed', this.fields.speed); this.setAttribute('open', this.fields.open)
     const strands = Float32Array.from({ length: STRANDS * 2 }, (_, i) => (i % 2 ? (Math.floor(i / 2) * 0.618) % 1 : (i / 2 / (STRANDS - 1)) * 2 - 1))
     this.setAttribute('strand', new THREE.InstancedBufferAttribute(strands, 2))
     this.instanceCount = STRANDS
@@ -56,8 +53,8 @@ export class LineGeometry extends THREE.InstancedBufferGeometry {
   /** Add whatever has been drawn since last time. What is already there is never touched. */
   extend(ribbon: Ribbon) {
     if (ribbon.length === this.written) return
-    for (let i = this.written; i < ribbon.length; i++) this.now.write(i, ribbon, i)
-    for (const a of [this.now.place, this.now.speed, this.now.open]) {
+    for (let i = this.written; i < ribbon.length; i++) this.fields.write(i, ribbon, i)
+    for (const a of [this.fields.place, this.fields.speed, this.fields.open]) {
       a.clearUpdateRanges()
       a.addUpdateRange(this.written * 2 * a.itemSize, (ribbon.length - this.written) * 2 * a.itemSize)
       a.needsUpdate = true

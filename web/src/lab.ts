@@ -39,7 +39,7 @@ const draw = (at: number | null, extra: Partial<Moment> = {}) => {
   const amount = extra.listening ?? 1, now = at === null ? STILL : driftAt(trace, at)
   flower.shape(inTheMoment(form, Object.fromEntries(TRAITS.map(t => [t, now[t] * amount])) as typeof STILL))
   flower.draw({
-  time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0.05, lap, settle: 1,
+  time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0.05, lap, 
   ...(at === null ? { line: 0, drawn: 0, swell: 0, listening: 0, pinch: 0 } : { line: 1, drawn: Math.max(0, at - from), swell: sample(swell, at), listening: 1, pinch: 1 }), ...extra,
   })
 }
@@ -48,6 +48,6 @@ draw(at === null ? null : Number(at))
 /** Any voice, optionally mid-phrase, without reloading. For contact sheets. */
 const show = (voice: Pick<Voice, 'traits' | 'fingerprint'>, now = STILL) => {
   flower.shape(inTheMoment(formOf({ version: 4, ...voice }), { ...STILL, ...now }))
-  flower.draw({ time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0, line: 0, drawn: 0, lap: 1, settle: 1, swell: 0, listening: 0, pinch: 0 })
+  flower.draw({ time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0, line: 0, drawn: 0, lap: 1, swell: 0, listening: 0, pinch: 0 })
 }
 Object.assign(window, { from, poster: () => poster(voice), show, draw, flower, trace, ready: true })

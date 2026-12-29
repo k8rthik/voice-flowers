@@ -3,7 +3,7 @@ import { Flower, QUALITY, type Moment } from './flower.ts'
 import { Orbit } from './orbit.ts'
 import { between, inTheMoment, formOf, type Form } from './form.ts'
 import type { LiveLine } from './live-line.ts'
-import { loopSpan } from './ribbon.ts'
+import { FORESIGHT, loopSpan } from './ribbon.ts'
 import { TRACE_RATE, driftAt, sample, swellOf, type Trace } from './trace.ts'
 import type { Voice } from './voice.ts'
 
@@ -34,7 +34,8 @@ export class Stage {
   private form = PLAIN
   private goal = PLAIN
   private trace: Trace | null = null
-  private lapGoal = 1
+  /** Seconds of line drawn each second, while the pen is on its own. */
+  private pace = 1
   /** When the first sound comes, in seconds. */
   private from = 0
   private now = STILL
@@ -43,7 +44,7 @@ export class Stage {
   private covered = { bottom: 0, right: 0 }
   private shift = { x: 0, y: 0, scale: 1 }
   private ratio = Math.min(devicePixelRatio, 2)
-  private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, settle: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
+  private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
   private last = performance.now()
   private readonly paces: number[] = []
 
@@ -60,24 +61,29 @@ export class Stage {
   become(voice: Voice | null) { this.goal = voice ? formOf(voice) : PLAIN }
   /** Take the form on at once. For use while the bud is closed and there is nothing to see. */
   be(voice: Voice | null) { this.become(voice); this.form = this.goal; this.flower.shape(this.form) }
-  /** A finished recording. If it was just drawn live, the line eases from how it was drawn into its final shape. */
+  /** A finished recording. If its line was drawn live, that line stays exactly as it is. */
   setTrace(trace: Trace, live?: LiveLine) {
     this.trace = trace
     this.swell = swellOf(trace) as Float32Array<ArrayBuffer>
+    if (live) { this.from = (live.waited - FORESIGHT) / TRACE_RATE; return }
     const [from, frames] = loopSpan(trace)
     this.from = from / TRACE_RATE
-    this.lapGoal = frames / TRACE_RATE
-    this.flower.trace(trace, live)
-    this.moment = { ...this.moment, settle: live ? 0 : 1, lap: live ? this.moment.lap : this.lapGoal }
+    this.flower.trace(trace)
+    this.moment = { ...this.moment, lap: frames / TRACE_RATE }
   }
-  /** An empty line, with room for this many seconds in a lap. */
+  /** An empty line, to be drawn as someone talks. */
   drawLive(line: LiveLine) {
     this.trace = null
-    this.lapGoal = line.ribbon.capacity / TRACE_RATE
-    this.flower.beginLine(line.ribbon.capacity)
-    this.moment = { ...this.moment, line: 0, drawn: 0, lap: this.lapGoal, settle: 1, swell: 0 }
-    this.pen = { kind: 'live', line }
     this.now = STILL
+    this.flower.beginLine(line.ribbon.capacity)
+    this.moment = { ...this.moment, line: 0, drawn: 0, lap: line.ribbon.capacity / TRACE_RATE, swell: 0 }
+    this.pen = { kind: 'live', line }
+  }
+  /** They have finished talking: the pen carries on round to where it began. */
+  bringHome(line: LiveLine) {
+    line.finish()
+    this.flower.extendLine(line)
+    this.pen = { kind: 'drawn' }
   }
   keepClear(bottom: number, right: number) { this.covered = { bottom, right } }
 
@@ -107,6 +113,7 @@ export class Stage {
 
     const at = pen.kind === 'following' ? pen.at(wall) : 0
     const listening = pen.kind === 'following' || pen.kind === 'live'
+    if (listening) this.pace = 1
     const heard = pen.kind === 'following' && trace ? sample(this.swell, at) : pen.kind === 'live' ? pen.line.swell : 0
     if (pen.kind === 'live') this.flower.extendLine(pen.line)
     /* While a recording plays, the flower takes on the way it is being spoken. */
@@ -118,11 +125,11 @@ export class Stage {
       grow: towards(m.grow, this.opened ? 1 : this.waiting ? BUD + 0.07 + 0.05 * Math.sin(time * 4) : BUD, this.waiting ? 3 : 1.1),
       colour: towards(m.colour, this.coloured ? 1 : 0, 1.4),
       line: towards(m.line, pen.kind === 'away' ? 0 : 1, 3),
-      drawn: pen.kind === 'following' ? Math.max(0, at - this.from) : pen.kind === 'live' ? this.livePen(m.drawn, dt, pen.line) : pen.kind === 'drawn' ? m.drawn + dt * 3 : m.drawn,
-      lap: Math.abs(m.lap - this.lapGoal) < 0.005 ? this.lapGoal : towards(m.lap, this.lapGoal, 3),
-      settle: towards(m.settle, 1, 3),
-      pinch: towards(m.pinch, listening ? 1 : 0, 3),
-      ahead: towards(m.ahead, pen.kind === 'following' ? 0.05 : 0, 3),
+      drawn: pen.kind === 'following' ? Math.max(0, at - this.from) : pen.kind === 'live' ? this.livePen(m.drawn, dt, pen.line) : pen.kind === 'drawn' ? this.glideHome(m, dt) : m.drawn,
+      lap: m.lap,
+      pinch: towards(m.pinch, listening || (pen.kind === 'drawn' && m.drawn < m.lap) ? 1 : 0, 3),
+      /* A finished circle is lit all the way round, so when playback starts it dims from there instead of going dark. */
+      ahead: towards(m.ahead, pen.kind === 'following' ? 0.05 : pen.kind !== 'drawn' ? 0 : m.drawn < m.lap ? m.ahead : 0.52, 3),
       swell: pen.kind === 'live' ? towards(m.swell, heard, 8) : heard,
       listening: towards(m.listening, listening ? 1 : 0, 2.5),
       yaw: this.orbit.yaw + (calm ? 0 : 0.05 * Math.sin(time * 0.17)),
@@ -132,6 +139,13 @@ export class Stage {
     this.flower.aim(this.shift.x, this.shift.y)
     this.flower.draw({ ...this.moment, zoom: this.moment.zoom * this.shift.scale })
     this.keepPace(dt)
+  }
+
+  /** Gathers speed over whatever is left of the lap, then eases in to the place it started. */
+  private glideHome({ drawn, lap }: Moment, dt: number) {
+    const left = lap - drawn, goal = left > 0 ? Math.min(13, Math.max(1.6, left * 2.4)) : 2.5
+    this.pace += (goal - this.pace) * (1 - Math.exp(-dt * 4.5))
+    return drawn + this.pace * dt
   }
 
   /** Sound arrives in bursts, so the pen keeps its own steady pace and only leans towards what has been committed. */

@@ -157,10 +157,10 @@ void main() {
 export const lineVertex = /* glsl */ `
 precision highp float;
 in vec2 when;                   /* seconds, side */
-in vec4 nowPlace, nowSpeed, wasPlace, wasSpeed;
-in float nowOpen, wasOpen;
+in vec4 place, speed;            /* at each of the four fastenings */
+in float open;
 in vec2 strand;                 /* across the ribbon -1..1, random */
-uniform float uCentre, uSettle, uLap, uDrawn, uTwist, uTurning, uHair, uPinch;
+uniform float uCentre, uLap, uDrawn, uTwist, uHair, uPinch;
 uniform vec2 uArc;
 out vec3 vInk;                  /* seconds, how open, sheen */
 out vec2 vThread;               /* side, across */
@@ -179,18 +179,15 @@ void main() {
   /* Every thread runs through the eye of the pen, and the ribbon opens out again behind it. */
   float eye = uPinch * exp(-away * away / (away > 0.0 ? 0.11 : 0.02));
   float at = mix((s * 0.5 + 0.5) * 3.0, 0.6, eye);
-  float place = mix(between(wasPlace, at), between(nowPlace, at), uSettle);
-  float speed = mix(between(wasSpeed, at), between(nowSpeed, at), uSettle);
-  float open = mix(wasOpen, nowOpen, uSettle);
 
   /* The ribbon turns slowly over along its length, so it narrows to an edge and widens again. */
-  float phase = when.x * mix(uTurning, uTwist, uSettle);
+  float phase = when.x * uTwist;
   float turn = cos(phase), wide = mix(0.003, 0.105, open) * (1.0 - 0.94 * eye);
   float offset = wide * (s * (0.30 + 0.70 * turn) + 0.16 * sin(phase * 2.0 + s * 3.0));
 
-  float angle = uArc.x - uArc.y * when.x / uLap, r = HOME + REACH * place + offset;
+  float angle = uArc.x - uArc.y * when.x / uLap, r = HOME + REACH * between(place, at) + offset;
   vec2 outward = vec2(cos(angle), sin(angle)), onward = vec2(sin(angle), -cos(angle));
-  vec2 along = normalize(outward * REACH * speed + onward * r * uArc.y / uLap);
+  vec2 along = normalize(outward * REACH * between(speed, at) + onward * r * uArc.y / uLap);
   float thick = uHair * (0.8 + 0.8 * strand.y) * (1.0 + 0.7 * open);
   vec2 point = outward * r + vec2(-along.y, along.x) * when.y * thick;
   gl_Position = projectionMatrix * vec4(point, -uCentre, 1.0);
@@ -202,7 +199,7 @@ export const lineFragment = /* glsl */ `
 precision highp float;
 in vec3 vInk;
 in vec2 vThread;
-uniform float uDrawn, uShow, uAhead, uColour;
+uniform float uDrawn, uLap, uShow, uAhead, uColour;
 uniform vec3 uGlow, uEdge;
 out vec4 outColour;
 void main() {
@@ -212,6 +209,10 @@ void main() {
   float light = mix(uAhead, 0.52 + 0.55 * warm + 2.4 * hot, drawn);
   /* Gathered threads lie on top of each other, so each gives less and the hair stays as fine as it looks. */
   light *= mix(0.085, 1.0, smoothstep(0.0, 0.55, vInk.y)) * vInk.z * (1.0 - 0.45 * vThread.y * vThread.y);
+  /* Coming full circle, the glint runs on through the join and dies away along the start. */
+  float past = uDrawn - uLap, on = past - vInk.x;
+  float run = past > 0.0 ? smoothstep(-0.05, 0.05, on) * exp(-max(0.0, on) * 5.0) * exp(-past * 1.8) : 0.0;
+  light += run * 0.9 * mix(0.085, 1.0, smoothstep(0.0, 0.55, vInk.y));
   vec3 dye = mix(vec3(0.62, 0.70, 0.95), mix(uGlow, uEdge, 0.5 + 0.5 * vThread.y), uColour);
   outColour = vec4(mix(dye, vec3(1.0), 0.55 * hot * drawn) * body * body * light * uShow * 0.30, 1.0);
 }`

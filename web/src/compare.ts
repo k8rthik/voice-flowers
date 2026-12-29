@@ -57,7 +57,7 @@ const frame = (ms: number) => {
   for (const p of people) {
     p.form = between(p.form, p.goal, 0.07)
     p.flower.shape(p.form)
-    p.flower.draw({ time: ms / 1000, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, settle: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0.12, pitch: 0.3, zoom: 1 })
+    p.flower.draw({ time: ms / 1000, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0.12, pitch: 0.3, zoom: 1 })
   }
 }
 requestAnimationFrame(frame)

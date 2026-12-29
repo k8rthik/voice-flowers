@@ -206,7 +206,7 @@ function openStudio() {
 
     setScene('growing')
     stage.waiting = true
-    stage.pen = { kind: 'drawn' }
+    stage.bringHome(microphone.line)
     const { samples, audio } = await microphone.finish()
     const answer = await new Promise<Answer>(resolve => {
       analyst!.onmessage = ({ data }: MessageEvent<Answer>) => resolve(data)

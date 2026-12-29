@@ -215,6 +215,16 @@ describe('the ribbon', () => {
     expect(line.ribbon.open[at(550)]).toBeLessThan(0.05)
     expect(line.ribbon.open[at(780)]).toBeGreaterThan(0.4)
   })
+  it.each([500, 780, 1400])('carries on round to where it began when someone stops after %i frames, touching nothing drawn', frames => {
+    const line = live(frames), before = line.ribbon.length, drawn = line.ribbon.place.slice(0, before * 4)
+    line.finish()
+    const { ribbon } = line, end = ribbon.length - 1
+    expect(ribbon.length).toBe(ribbon.capacity)
+    expect(ribbon.place.slice(0, before * 4)).toEqual(drawn)
+    expect(ribbon.open[end]).toBeCloseTo(ribbon.open[0], 3)
+    for (let k = 0; k < 4; k++) expect(ribbon.place[end * 4 + k]).toBeCloseTo(ribbon.place[k], 2)
+    for (let i = before; i < ribbon.length; i++) expect(Math.abs(ribbon.place[i * 4] - ribbon.place[i * 4 - 4])).toBeLessThan(0.03)
+  })
   it('meets itself exactly where the circle closes', () => {
     const loop = loopOf(lineOf(halting())), end = loop.length - 1
     expect(loop.open[end]).toBeCloseTo(loop.open[0], 3)
