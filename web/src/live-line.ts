@@ -4,6 +4,8 @@ import { Ribbon, across, completeLap } from './ribbon.ts'
 const LOUD_RANGE = 30
 /** Of the last tenth of a second, how much must be voiced to count as talking and not a click or a breath. */
 const RECENT = 10, ENOUGH = 5
+/** Setting the pen off takes surer evidence, or a rumbling room would do it. */
+const FIRST_WORD = 18, SURE = 14
 /** An octave slip is not a melody. */
 const SLIP = 9
 
@@ -13,6 +15,7 @@ export class LiveLine {
   /** Frames of silence before the first sound. The pen waits for it. */
   waited = 0
   private readonly recent: number[] = []
+  private started = false
   private readonly sung: number[] = []
   private usual = 0
   private median = 0
@@ -35,9 +38,10 @@ export class LiveLine {
       this.usual = this.sung.length < 25 ? this.median : this.usual + (this.median - this.usual) * 0.01
     }
     this.recent.push(step)
-    if (this.recent.length > RECENT) this.recent.shift()
-    const voiced = this.recent.filter(s => !Number.isNaN(s)), talking = voiced.length >= ENOUGH
-    if (!talking && !this.ribbon.length) { this.waited++; return }
+    if (this.recent.length > FIRST_WORD) this.recent.shift()
+    this.started ||= this.recent.filter(s => !Number.isNaN(s)).length >= SURE
+    if (!this.started) { this.waited++; return }
+    const voiced = this.recent.slice(-RECENT).filter(s => !Number.isNaN(s)), talking = voiced.length >= ENOUGH
     if (talking) this.top = Math.max(level, this.top - 0.004)
     this.ribbon.step(talking ? across(percentile(voiced, 0.5) - this.usual) : null, Math.min(1, Math.max(0, (level - this.top + LOUD_RANGE) / LOUD_RANGE)))
   }

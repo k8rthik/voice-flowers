@@ -15,7 +15,8 @@ type Scene = 'loading' | 'sealed' | 'gift' | 'invite' | 'listening' | 'growing' 
 
 /** The words at the bottom of each scene, which the flower stays above. */
 const SPACE: Partial<Record<Scene, string>> = { gift: 'gift', invite: 'invite', listening: 'listening', growing: 'listening', flower: 'controls' }
-const LONGEST = 20, ENOUGH_VOICE = 4
+/** Seconds of talking that fill the circle, and seconds to wait for the first word. */
+const CIRCLE = 20, PATIENCE = 30
 const PROMPTS = ['Talk about anything you like.', 'Say whatever comes to mind.', 'Tell a story, or just ramble.']
 
 const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -150,6 +151,8 @@ function showGift(payload: Payload) {
 
 /** Record a voice and grow its flower on the spot. */
 function openStudio() {
+  /* From the first word to the open flower the circle must not change size, so all of it is framed the same way. */
+  SPACE.flower = 'listening'
   const { stage, present, open, play, hush } = start()
   let analyst: Worker | null = null
   let turn = 0
@@ -168,40 +171,37 @@ function openStudio() {
     let microphone: Microphone
     try {
       find('invite-note').textContent = 'Allow the microphone when your browser asks.'
-      microphone = await Microphone.open(LONGEST)
+      microphone = await Microphone.open(CIRCLE)
     } catch (error) {
       return invite(error instanceof MicrophoneError ? error.message : 'The microphone would not start. Try again.')
     }
     const ask = (question: Question) => analyst!.postMessage(question)
     ask({ kind: 'begin' })
     find('prompt').textContent = PROMPTS[turn++ % PROMPTS.length]
-    const finish = find<HTMLButtonElement>('finish')
-    finish.disabled = true
     setScene('listening')
     stage.drawLive(microphone.line)
 
-    type Ending = 'finished' | 'cancelled' | 'left'
+    type Ending = 'finished' | 'cancelled' | 'left' | 'silent'
     const ending = await new Promise<Ending>(resolve => {
       const watching = setInterval(() => {
-        finish.disabled = microphone.voicedSeconds < ENOUGH_VOICE
         const piece = microphone.nextPiece(PIECE_SECONDS)
         if (piece) ask({ kind: 'piece', samples: piece })
-        if (microphone.seconds >= LONGEST) settle('finished')
+        if (microphone.full) settle('finished')
+        else if (microphone.secondsWaited > PATIENCE) settle('silent')
       }, 100)
       const settle = (how: Ending) => {
         clearInterval(watching)
-        finish.onclick = find('cancel').onclick = null
+        find('cancel').onclick = null
         document.removeEventListener('visibilitychange', left)
         resolve(how)
       }
       const left = () => { if (document.hidden) settle('left') }
       document.addEventListener('visibilitychange', left)
-      finish.onclick = () => settle('finished')
       find('cancel').onclick = () => settle('cancelled')
     })
     if (ending !== 'finished') {
       microphone.stop()
-      return invite(ending === 'left' ? 'Recording stopped because you left the page.' : '')
+      return invite({ cancelled: '', left: 'Recording stopped because you left the page.', silent: 'No voice was heard. Check that the right microphone is on and try again.' }[ending])
     }
 
     setScene('growing')

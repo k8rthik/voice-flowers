@@ -3,8 +3,8 @@
 Talk for twenty seconds and grow the one flower that belongs to your voice.
 
 As you talk, your voice draws a ribbon of silk around the flower, clockwise from the top. It moves outward as your pitch
-rises and opens as you get louder. It never breaks: in a pause it gathers to a single hair and drifts home. When
-you finish, the pen carries on round and runs into the place it began. Play the
+rises and opens as you get louder. It never breaks: in a pause it gathers to a single hair and drifts home. After
+twenty seconds of talking the circle closes, running into the place it began. Play the
 recording back and the flower takes on the way each phrase is spoken too. A breathy moment frays it, a rushed one winds
 it round, and it eases home in the pauses.
 

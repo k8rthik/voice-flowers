@@ -6,7 +6,6 @@ html, body { height: 100%; overflow: hidden; background: #000; }
 body { color: var(--ink); font: 390 1.0625rem/1.5 'Ysabeau Variable', 'Gill Sans', sans-serif; font-feature-settings: 'lnum'; }
 button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; min-height: 44px; }
-button:disabled { opacity: 0.45; cursor: default; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: 3px; border-radius: 4px; }
 #flower { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -27,7 +26,7 @@ h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem); font-weight: 290; line-he
 .low p { color: var(--soft); margin-top: 0.35rem; }
 #invite-note { min-height: 1.5em; color: var(--ink); }
 .pill { padding: 0.4rem 1.7rem 0.5rem; border-radius: 99px; background: rgb(var(--tint) / 0.2); transition: background 0.3s, opacity 0.3s; }
-.pill:hover:enabled { background: rgb(var(--tint) / 0.34); }
+.pill:hover { background: rgb(var(--tint) / 0.34); }
 #cancel { padding: 0 1rem; color: var(--soft); }
 #growing p { font-size: 1.3rem; color: var(--ink); }
 
