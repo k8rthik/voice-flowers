@@ -1,3 +1,4 @@
+import { Hand, stirred, type Stir } from './breeze.ts'
 import { Flower } from './flower.ts'
 import { formOf } from './form.ts'
 import { GalleryError, decode, isMine, list, type Entry } from './gallery-store.ts'
@@ -10,8 +11,6 @@ const DRIFT = 16
 const REST = 2.5
 /** How quickly a row takes up a new speed, and how quickly it glides to a flower, per second. */
 const EASE = 2.2, GLIDE = 5
-/** How quickly petals take up a breeze and settle after it, per second, and how much of it is left when the hand is still. */
-const RISE = 5, SETTLE = 2.4, STILL_HAND = 0.55
 /** Flowers moving at once: the one under the hand, and the one it has just left. */
 const LIVELY = 2
 /** A press that moves further than this is a drag, not a tap. */
@@ -20,8 +19,6 @@ const SLIP = 6
 const PAGES = 20
 
 interface Shown { entry: Entry; canvas: HTMLCanvasElement; button: HTMLButtonElement; seen: boolean; x: number; stir: Stir | null }
-/** Where the hand is over a flower, from its centre in flower widths, and how far the petals have answered. */
-interface Stir { x: number; y: number; strength: number }
 interface Lane { element: HTMLElement; flowers: Shown[]; offset: number; speed: number; way: 1 | -1; goal: number | null; rest: number; held: boolean }
 
 /** Everyone's flowers, drifting past in rows that loop. Each is drawn as it nears the screen and let go once it is far away. */
@@ -40,9 +37,7 @@ export class Gallery {
   private pitch = 0
   private width = 0
   private last = 0
-  /** Where the pointer is on the page, and how briskly it has been moving, 0 to 1. */
-  private hand: { x: number; y: number } | null = null
-  private gust = 0
+  private readonly hand = new Hand()
   private frame = 0
   private loading = false
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -51,12 +46,9 @@ export class Gallery {
     this.rows = root.querySelector('#rows')!
     this.note = root.querySelector('#gallery-note')!
     new ResizeObserver(() => this.measure()).observe(this.rows)
-    this.rows.addEventListener('pointermove', e => {
-      if (this.hand) this.gust = Math.min(1, this.gust + Math.hypot(e.clientX - this.hand.x, e.clientY - this.hand.y) / 260)
-      this.hand = { x: e.clientX, y: e.clientY }
-    })
-    for (const end of ['pointerleave', 'pointercancel']) this.rows.addEventListener(end, () => { this.hand = null })
-    this.rows.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') this.hand = null })
+    this.rows.addEventListener('pointermove', e => this.hand.move(e.clientX, e.clientY))
+    for (const end of ['pointerleave', 'pointercancel']) this.rows.addEventListener(end, () => this.hand.leave())
+    this.rows.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') this.hand.leave() })
     this.rows.addEventListener('keydown', e => {
       const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], lane = step && this.laneOf(e.target)
       if (!step || !lane) return
@@ -279,12 +271,13 @@ export class Gallery {
 
   /** The flower under the pointer, wherever the rows have drifted to. */
   private under(): { flower: Shown; x: number; y: number } | null {
-    if (!this.hand) return null
+    const { at } = this.hand
+    if (!at) return null
     for (const lane of this.lanes) {
-      const { left, top } = lane.element.getBoundingClientRect(), y = (this.hand.y - top) / this.size - 0.5
+      const { left, top } = lane.element.getBoundingClientRect(), y = (at.y - top) / this.size - 0.5
       if (Math.abs(y) > 0.5) continue
       for (const flower of lane.flowers) {
-        const x = (this.hand.x - left - this.width / 2 - flower.x) / this.size
+        const x = (at.x - left - this.width / 2 - flower.x) / this.size
         if (Math.hypot(x, y) < 0.5) return { flower, x, y }
       }
     }
@@ -294,21 +287,17 @@ export class Gallery {
   /** Petals stir where the pointer passes, and settle back into the picture they were. */
   private ruffle(passed: number, seconds: number) {
     if (this.calm.matches) return
-    this.gust *= Math.exp(-1.6 * passed)
+    this.hand.step(passed)
     const over = this.under()
     if (over?.flower.button.classList.contains('drawn')) over.flower.stir ??= { x: over.x, y: over.y, strength: 0 }
     const moving = this.all.filter(f => f.stir).sort((a, b) => Number(b === over?.flower) - Number(a === over?.flower) || b.stir!.strength - a.stir!.strength)
     for (const flower of moving.slice(0, LIVELY)) {
-      const held = over?.flower === flower ? over : null, was = flower.stir!
-      const goal = held ? STILL_HAND + (1 - STILL_HAND) * this.gust : 0, ease = 1 - Math.exp(-(held ? RISE : SETTLE) * passed), follow = held ? 1 - Math.exp(-7 * passed) : 0
-      const stir = { x: was.x + ((held?.x ?? 0) - was.x) * follow, y: was.y + ((held?.y ?? 0) - was.y) * follow, strength: was.strength + (goal - was.strength) * ease }
-      const settled = !held && stir.strength < 0.004
-      flower.stir = settled ? null : stir
-      this.paint(flower, settled ? undefined : stir, seconds)
+      flower.stir = stirred(flower.stir, over?.flower === flower ? { x: over.x, y: over.y } : null, this.hand.strength, passed)
+      this.paint(flower, flower.stir, seconds)
     }
   }
 
-  private paint(flower: Shown, stir: Stir | undefined, seconds: number) {
+  private paint(flower: Shown, stir: Stir | null, seconds: number) {
     if (!this.studio) { this.studio = new Flower(this.film, QUALITY); this.studio.resize(SIZE, SIZE, 1) }
     const strength = stir?.strength ?? 0
     this.studio.shape(formOf(decode(flower.entry.shape)))
@@ -316,7 +305,7 @@ export class Gallery {
       time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, zoom: 1.12,
       /* It leans a little towards the hand. */
       yaw: 0.16 - 0.3 * strength * (stir?.x ?? 0), pitch: 0.36 - 0.3 * strength * (stir?.y ?? 0),
-      breeze: stir && { angle: Math.atan2(-stir.y, stir.x), strength, seconds },
+      breeze: stir ? { angle: Math.atan2(-stir.y, stir.x), strength, seconds } : undefined,
     })
     const across = Math.min(SIZE, Math.ceil(this.size * 1.18 * Math.min(2, devicePixelRatio)))
     if (flower.canvas.width !== across) flower.canvas.width = flower.canvas.height = across
@@ -330,7 +319,7 @@ export class Gallery {
     const step = () => {
       const flower = this.queue.shift()
       if (!flower) { this.drawing = false; return }
-      this.paint(flower, undefined, 0)
+      this.paint(flower, null, 0)
       flower.button.classList.add('drawn')
       requestAnimationFrame(step)
     }

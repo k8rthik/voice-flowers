@@ -1,4 +1,5 @@
 import type { TraitValues } from './analysis/traits.ts'
+import { Hand, stirred, type Stir } from './breeze.ts'
 import { Flower, QUALITY, type Moment } from './flower.ts'
 import { Orbit } from './orbit.ts'
 import { between, inTheMoment, formOf, type Form } from './form.ts'
@@ -10,6 +11,8 @@ import type { Voice } from './voice.ts'
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 export const phone = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700
 const BUD = 0.34
+/** How far from the centre, in petal lengths, the pointer still stirs the flower. */
+const WITHIN = 1.1
 const STILL: TraitValues = { pitch: 0, melody: 0, tone: 0, breath: 0, pace: 0 }
 
 /** What the pen is doing. "drawn" leaves a finished line in place. */
@@ -45,6 +48,8 @@ export class Stage {
   /** Pixels taken by words and controls, which the flower keeps clear of. */
   private covered = { bottom: 0, right: 0 }
   private shift = { x: 0, y: 0, scale: 1 }
+  private readonly hand = new Hand()
+  private stir: Stir | null = null
   private ratio = Math.min(devicePixelRatio, 2)
   private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
   private last = performance.now()
@@ -52,6 +57,13 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     this.orbit = new Orbit(canvas)
+    canvas.addEventListener('pointermove', e => {
+      /* Turning the flower with a mouse is not brushing past it. A finger can only do both. */
+      if (e.pointerType === 'mouse' && e.buttons) this.hand.leave()
+      else this.hand.move(e.clientX, e.clientY)
+    })
+    for (const end of ['pointerleave', 'pointercancel']) canvas.addEventListener(end, () => this.hand.leave())
+    canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') this.hand.leave() })
     this.flower = new Flower(canvas, phone ? QUALITY.phone : QUALITY.desktop)
     this.flower.shape(PLAIN)
     addEventListener('resize', () => this.resize())
@@ -148,8 +160,17 @@ export class Stage {
       zoom: this.orbit.zoom,
     }
     this.flower.aim(this.shift.x, this.shift.y)
-    this.flower.draw({ ...this.moment, zoom: this.moment.zoom * this.shift.scale })
+    this.ruffle(dt)
+    this.flower.draw({ ...this.moment, breeze: this.stir ? { angle: Math.atan2(this.stir.y, this.stir.x), strength: this.stir.strength * (1 - 0.6 * this.moment.listening), seconds: wall } : undefined, zoom: this.moment.zoom * this.shift.scale })
     this.keepPace(dt)
+  }
+
+  /** Petals stir where the pointer passes over the open flower. */
+  private ruffle(dt: number) {
+    if (calm) return
+    this.hand.step(dt)
+    const { at } = this.hand, spot = at && this.moment.grow > 0.9 ? this.flower.under(at.x, at.y) : null
+    this.stir = stirred(this.stir, spot && Math.hypot(spot.x, spot.y) < WITHIN ? spot : null, this.hand.strength, dt)
   }
 
   /** Gathers speed over whatever is left of the lap, then eases in to the place it started. */

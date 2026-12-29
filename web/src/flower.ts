@@ -238,6 +238,15 @@ export class Flower {
     this.composer.render()
   }
 
+  /** Where on the open flower a point on the screen falls, in petal lengths from its centre. Null when it is seen too nearly edge-on to say. */
+  under(x: number, y: number): { x: number; y: number } | null {
+    const { width, height } = this.size
+    this.camera.updateMatrixWorld()
+    const from = this.camera.position, towards = new THREE.Vector3((x / width) * 2 - 1, 1 - (y / height) * 2, 0.5).unproject(this.camera).sub(from).normalize()
+    const far = -from.z / towards.z
+    return Math.abs(towards.z) < 0.12 || far < 0 ? null : { x: from.x + towards.x * far, y: from.y + towards.y * far }
+  }
+
   dispose() {
     for (const pair of this.spun.values()) for (const g of pair) g.dispose()
     for (const o of [this.silk, this.veil, this.line, this.heart]) { o.geometry.dispose(); o.material.dispose() }
