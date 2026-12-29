@@ -11,6 +11,7 @@ uniform float uLight[${MOST_RINGS}];
 uniform vec3 uRoot[${MOST_RINGS}], uHeart[${MOST_RINGS}], uTip[${MOST_RINGS}];
 uniform float uPoint, uFray, uSweep, uWave, uUneven, uPleats, uColour;
 uniform vec4 uPen;              /* angle, swell, how much the flower is listening, whole-flower swell */
+uniform vec3 uBreeze;           /* a hand passing over: its angle, how much it stirs, and seconds of flutter */
 uniform vec2 uViewport;
 uniform float uWidth, uVeil, uFocalDepth, uGain;
 out vec3 vColour;
@@ -19,6 +20,10 @@ out float vSide;
 const float PI = 3.14159265;
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float furled;                   /* 1 in the closed bud, 0 once the ring has opened */
+float stirred;                  /* how much the breeze moves this petal */
+
+/* Neighbours are never quite in step. */
+float own_(float petal, float phase) { return 6.28 * hash(petal * 3.7 + phase * 1.3); }
 
 vec3 silk(float u, int ring, float lift) {
   vec4 form = uRing[ring], part = uPart[ring];
@@ -81,13 +86,20 @@ vec3 silk(float u, int ring, float lift) {
   float z = reach * (cos(from) - cos(here)) / bend;
   z += (0.02 + 0.16 * uWave) * form.x * abs(edge) * 1.6 * ripple * (1.0 - furled) * (1.0 - apart);
   angle += 0.006 * u * u * sin(4.0 * u + 3.0 * x - uTime * 0.4);
+  /* A ruffle runs out along the petal and is widest at its free end. */
+  float run = 5.5 * u + 1.4 * x - uBreeze.z * 3.4 + own_(strand.y, phase);
+  angle += stirred * 0.15 * u * u * sin(run);
+  z += stirred * 0.13 * form.x * u * u * cos(run * 0.9);
   return vec3(cos(angle) * level, sin(angle) * level, z);
 }
 
 /* Only the petals beside the pen answer. Those it has just passed settle more slowly. */
-float nearPen(int ring) {
+float awayFrom(float angle, int ring) {
   float petal = strand.y * 2.0 * PI / uPart[ring].y + uRing[ring].y - uSweep * 0.7;
-  float away = mod(petal - uPen.x + PI, 2.0 * PI) - PI;
+  return mod(petal - angle + PI, 2.0 * PI) - PI;
+}
+float nearPen(int ring) {
+  float away = awayFrom(uPen.x, ring);
   float reach = max(0.28, PI / uPart[ring].y) * (away > 0.0 ? 1.7 : 0.8);
   return exp(-away * away / (reach * reach));
 }
@@ -98,7 +110,9 @@ void main() {
   float growth = clamp(uGrow * 3.2 - 0.1 * (1.0 - depth), 0.0, 1.0);
   furled = 1.0 - smoothstep(0.34, 0.9, uGrow - depth * 0.1);
   float near = nearPen(ring) * uPen.z;
-  float lift = near * uPen.y;
+  float beside = awayFrom(uBreeze.x, ring);
+  stirred = uBreeze.y * (0.35 + 0.65 * exp(-beside * beside / 0.8));
+  float lift = near * uPen.y + stirred * (0.5 + 0.45 * sin(uBreeze.z * 2.1 + own_(strand.y, uPart[ring].w)));
 
   float du = u > 0.985 ? -0.012 : 0.012;
   vec3 here = silk(u, ring, lift);
@@ -132,7 +146,7 @@ void main() {
   vec3 colour = u < 0.45 ? mix(uRoot[ring], uHeart[ring], u / 0.45) : mix(uHeart[ring], uTip[ring], (u - 0.45) / 0.55);
   colour = mix(vec3(dot(colour, vec3(0.3, 0.5, 0.2))) * vec3(0.9, 0.95, 1.1), colour, uColour);
   float light = (0.34 + 1.15 * sheen) * (0.86 + 0.28 * strand.w) * thread;
-  light *= mix(1.0, 0.62, uPen.z) + near * (0.15 + 1.1 * uPen.y);
+  light *= mix(1.0, 0.62, uPen.z) + near * (0.15 + 1.1 * uPen.y) + 0.3 * stirred;
 
   /* Threads converge on the centre, so each one dims there to keep the density of light even. */
   float fade = (0.06 + 0.94 * smoothstep(0.0, 0.75, u)) * smoothstep(0.0, 0.10, u) * (1.0 - mix(0.25, 0.75, uPoint) * smoothstep(0.80, 1.0, u));

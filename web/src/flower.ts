@@ -25,7 +25,11 @@ export interface Moment {
   yaw: number
   pitch: number
   zoom: number
+  breeze?: Breeze
 }
+
+/** A hand passing over the petals: where it is round the flower, how much it stirs them (0 to 1), and a running clock. */
+export interface Breeze { angle: number; strength: number; seconds: number }
 
 export interface Quality { strands: number; segments: number }
 export const QUALITY = {
@@ -40,6 +44,7 @@ const REFERENCE_STRANDS = 9000
 const TURNING = 0.8
 const RESTING_FRAME = 1.34, DRAWING_FRAME = 1.62
 const TAU = Math.PI * 2
+const KEPT = 3
 /** Where a lap starts, and how far it goes: from the top, all the way round. */
 const ARC = [Math.PI / 2, TAU] as const
 
@@ -90,7 +95,7 @@ export class Flower {
   private readonly composer: EffectComposer
   private readonly bloom: UnrealBloomPass
   private readonly finish: ShaderPass
-  private readonly shared = { uTime: u(0), uGrow: u(1), uPen: u(new THREE.Vector4()), uViewport: u(new THREE.Vector2(1, 1)), uPixel: u(1), uFocalDepth: u(4), uGlow: u(new THREE.Vector3(1, 1, 1)), uColour: u(1) }
+  private readonly shared = { uTime: u(0), uGrow: u(1), uPen: u(new THREE.Vector4()), uBreeze: u(new THREE.Vector3()), uViewport: u(new THREE.Vector2(1, 1)), uPixel: u(1), uFocalDepth: u(4), uGlow: u(new THREE.Vector3(1, 1, 1)), uColour: u(1) }
   private readonly form = {
     uRing: u(Array.from({ length: MOST_RINGS }, () => new THREE.Vector4())), uPart: u(Array.from({ length: MOST_RINGS }, () => new THREE.Vector4())), uLight: u(Array(MOST_RINGS).fill(0) as number[]),
     uRoot: u(Array.from({ length: MOST_RINGS }, () => new THREE.Vector3())), uHeart: u(Array.from({ length: MOST_RINGS }, () => new THREE.Vector3())), uTip: u(Array.from({ length: MOST_RINGS }, () => new THREE.Vector3())),
@@ -102,6 +107,8 @@ export class Flower {
   private readonly heart: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
   private size = { width: 1, height: 1 }
   private built = ''
+  /** The last few sets of threads, so going back and forth between flowers does not make them again. */
+  private readonly spun = new Map<string, readonly [silk: THREE.BufferGeometry, veil: THREE.BufferGeometry]>()
   private tilt = 0
 
   constructor(canvas: HTMLCanvasElement, private readonly quality: Quality) {
@@ -142,8 +149,13 @@ export class Flower {
     if (this.built !== build) {
       this.built = build
       const { strands, segments } = this.quality
-      this.replace(this.silk, strandGeometry(rings, strands, segments))
-      this.replace(this.veil, strandGeometry(rings, Math.round(strands / 7), Math.round(segments / 2)))
+      /* The share of silk in each ring also decides which thread goes where. */
+      const kind = build + rings.map(r => `/${r.silk.toFixed(4)}`).join('')
+      const threads = this.spun.get(kind) ?? [strandGeometry(rings, strands, segments), strandGeometry(rings, Math.round(strands / 7), Math.round(segments / 2))]
+      this.spun.delete(kind)
+      this.spun.set(kind, threads)
+      ;[this.silk.geometry, this.veil.geometry] = threads
+      for (const [old, pair] of [...this.spun].slice(0, -KEPT)) { pair.forEach(g => g.dispose()); this.spun.delete(old) }
     }
     this.tilt = shape.tilt
     const f = this.form
@@ -219,6 +231,7 @@ export class Flower {
     s.uGrow.value = m.grow
     s.uColour.value = m.colour
     s.uPen.value.set(ARC[0] - (ARC[1] * m.drawn) / m.lap, m.swell, m.listening, m.swell * m.listening)
+    s.uBreeze.value.set(m.breeze?.angle ?? 0, m.breeze?.strength ?? 0, m.breeze?.seconds ?? 0)
     s.uFocalDepth.value = distance - 0.2
     l.uCentre.value = distance
     l.uDrawn.value = m.drawn; l.uLap.value = m.lap; l.uShow.value = m.line; l.uAhead.value = m.ahead; l.uPinch.value = m.pinch
@@ -226,6 +239,7 @@ export class Flower {
   }
 
   dispose() {
+    for (const pair of this.spun.values()) for (const g of pair) g.dispose()
     for (const o of [this.silk, this.veil, this.line, this.heart]) { o.geometry.dispose(); o.material.dispose() }
     this.bloom.dispose()
     this.composer.dispose()
