@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Choose a recording</title>
+<style>
+@import '@fontsource-variable/ysabeau';
+*{box-sizing:border-box;margin:0}body{display:grid;grid-template-columns:22rem 1fr;height:100vh;background:#000;color:#ece8f0;font:380 1.0625rem/1.45 'Ysabeau Variable',sans-serif;font-feature-settings:'lnum'}
+nav{overflow-y:auto;padding:1.5rem 1rem}h1{font-size:1.6rem;font-weight:280;padding:0 .75rem}p{padding:.4rem .75rem 1rem;color:#aaa3b2}
+.who{display:flex;gap:.5rem;padding:.75rem}.who a{color:inherit;padding:.2rem .9rem .3rem;border-radius:99px;text-decoration:none}.who a[aria-current]{background:#3a2b48}
+button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-radius:8px;padding:.6rem .75rem;cursor:pointer}button:hover{background:#17121d}button[aria-pressed=true]{background:#2b2036}
+small{display:block;font-size:.95rem;color:#aaa3b2}iframe{border:0;width:100%;height:100%}code{font-size:.9rem;user-select:all;color:#d9b8f5}
+</style></head><body>
+<nav><h1>Choose a recording</h1><div class="who"></div><p id="how">Pick one to watch the flower move to it.</p><div id="list"></div></nav>
+<iframe id="stage" title="Flower" allow="autoplay"></iframe>
+<script type="module">
+// Names are private, so they live with the recordings and not in the code.
+const people = await (await fetch('/voices/people.json')).json()
+const who = new URLSearchParams(location.search).get('who') ?? people[0].slug
+document.querySelector('.who').append(...people.map(({ slug, name }) => {
+  const link = document.createElement('a')
+  link.href = `?who=${slug}`; link.textContent = name
+  if (slug === who) link.setAttribute('aria-current', 'page')
+  return link
+}))
+const notes = await (await fetch(`/voices/${who}/candidates/list.json`)).json()
+const list = document.querySelector('#list')
+const pick = (note, button) => {
+  list.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === button))
+  document.querySelector('#stage').src = `/?flower=${who}:${String(note.number).padStart(2, '0')}`
+  const code = document.createElement('code'); code.textContent = `node scripts/pack.ts ${who} --note ${note.number}`
+  document.querySelector('#how').replaceChildren('To use this one, run ', code)
+}
+for (const note of notes) {
+  const button = document.createElement('button'), detail = document.createElement('small')
+  button.textContent = `Note ${note.number}`
+  detail.textContent = `${note.when}, ${Math.round(note.seconds)} seconds. ${note.words}`
+  button.append(detail); button.onclick = () => pick(note, button); list.append(button)
+}
+pick(notes[0], list.firstChild)
+</script></body></html>

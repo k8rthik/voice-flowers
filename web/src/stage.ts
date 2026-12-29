@@ -1,0 +1,150 @@
+import type { TraitValues } from './analysis/traits.ts'
+import { Flower, QUALITY, type Moment } from './flower.ts'
+import { Orbit } from './orbit.ts'
+import { between, inTheMoment, formOf, type Form } from './form.ts'
+import type { LiveLine } from './live-line.ts'
+import { TRACE_RATE, driftAt, sample, spokenSpan, swellOf, type Trace } from './trace.ts'
+import type { Voice } from './voice.ts'
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+export const phone = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700
+const BUD = 0.34
+const STILL: TraitValues = { pitch: 0, melody: 0, tone: 0, breath: 0, pace: 0 }
+
+/** What the pen is doing. "drawn" leaves a finished line in place. */
+export type Pen =
+  | { kind: 'away' }
+  | { kind: 'following'; at: (wall: number) => number }
+  | { kind: 'live'; line: LiveLine }
+  | { kind: 'drawn' }
+
+const PLAIN: Form = formOf({ version: 4, traits: { pitch: 0.4, melody: 0.4, tone: 0.5, breath: 0.6, pace: 0.5 }, fingerprint: [0.5, 0.5, 0.5, 0.5] })
+
+/** Owns the flower on screen and eases it between states. The rest of the page only says what should be true. */
+export class Stage {
+  readonly orbit: Orbit
+  pen: Pen = { kind: 'away' }
+  opened = false
+  coloured = false
+  /** Something is being worked out, so the bud stirs. */
+  waiting = false
+  onFrame: (wall: number) => void = () => {}
+  private readonly flower: Flower
+  private form = PLAIN
+  private goal = PLAIN
+  private trace: Trace | null = null
+  private lapGoal = 1
+  /** When the first sound comes, in seconds. */
+  private from = 0
+  private now = STILL
+  private swell = new Float32Array(1)
+  /** Pixels taken by words and controls, which the flower keeps clear of. */
+  private covered = { bottom: 0, right: 0 }
+  private shift = { x: 0, y: 0, scale: 1 }
+  private ratio = Math.min(devicePixelRatio, 2)
+  private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, settle: 1, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
+  private last = performance.now()
+  private readonly paces: number[] = []
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.orbit = new Orbit(canvas)
+    this.flower = new Flower(canvas, phone ? QUALITY.phone : QUALITY.desktop)
+    this.flower.shape(PLAIN)
+    addEventListener('resize', () => this.resize())
+    this.resize()
+    requestAnimationFrame(this.frame)
+  }
+
+  /** Grow towards this voice. The form morphs there, so it is easy to see what changed. */
+  become(voice: Voice | null) { this.goal = voice ? formOf(voice) : PLAIN }
+  /** Take the form on at once. For use while the bud is closed and there is nothing to see. */
+  be(voice: Voice | null) { this.become(voice); this.form = this.goal; this.flower.shape(this.form) }
+  /** A finished recording. If it was just drawn live, the line eases from how it was drawn into its final shape. */
+  setTrace(trace: Trace, live?: LiveLine) {
+    this.trace = trace
+    this.swell = swellOf(trace) as Float32Array<ArrayBuffer>
+    const [from, to] = spokenSpan(trace)
+    this.from = from / TRACE_RATE
+    this.lapGoal = (to - from) / TRACE_RATE
+    this.flower.trace(trace, live)
+    this.moment = { ...this.moment, settle: live ? 0 : 1, lap: live ? this.moment.lap : this.lapGoal }
+  }
+  /** An empty line, with room for this many seconds in a lap. */
+  drawLive(line: LiveLine) {
+    this.trace = null
+    this.lapGoal = line.capacity / TRACE_RATE
+    this.flower.beginLine(line.capacity)
+    this.moment = { ...this.moment, line: 0, drawn: 0, lap: this.lapGoal, settle: 1, swell: 0 }
+    this.pen = { kind: 'live', line }
+    this.now = STILL
+  }
+  keepClear(bottom: number, right: number) { this.covered = { bottom, right } }
+
+  private framing() {
+    const { bottom, right } = this.covered
+    return { x: right / 2 / innerWidth, y: bottom / 2 / innerHeight, scale: Math.min(1, Math.min(innerWidth - right, innerHeight - bottom) / Math.min(innerWidth, innerHeight)) }
+  }
+
+  private resize() { this.flower.resize(innerWidth, innerHeight, this.ratio) }
+
+  private readonly frame = (ms: number) => {
+    requestAnimationFrame(this.frame)
+    const dt = Math.min(0.1, Math.max(0, (ms - this.last) / 1000)), wall = ms / 1000
+    this.last = ms
+    this.onFrame(wall)
+    const towards = (from: number, to: number, speed: number) => from + (to - from) * (1 - Math.exp(-dt * speed))
+    const { pen, moment: m, trace } = this
+
+    if (this.form !== this.goal) {
+      const next = between(this.form, this.goal, 1 - Math.exp(-dt * 4.5))
+      const settled = Object.entries(this.goal).every(([k, v]) => Math.abs(v - next[k as keyof Form]) < 0.002 * Math.max(1, Math.abs(v)))
+      this.form = settled ? this.goal : next
+    }
+    const goal = this.framing()
+    this.shift = { x: towards(this.shift.x, goal.x, 4), y: towards(this.shift.y, goal.y, 4), scale: towards(this.shift.scale, goal.scale, 4) }
+    this.orbit.step(dt)
+
+    const at = pen.kind === 'following' ? pen.at(wall) : 0
+    const listening = pen.kind === 'following' || pen.kind === 'live'
+    const heard = pen.kind === 'following' && trace ? sample(this.swell, at) : pen.kind === 'live' ? pen.line.swell : 0
+    if (pen.kind === 'live') this.flower.extendLine(pen.line)
+    /* While a recording plays, the flower takes on the way it is being spoken. */
+    if (pen.kind === 'following' && trace) this.now = driftAt(trace, at)
+    this.flower.shape(inTheMoment(this.form, Object.fromEntries(Object.entries(this.now).map(([t, v]) => [t, v * m.listening])) as TraitValues))
+    const time = m.time + dt * (calm ? 0.3 : 1)
+    this.moment = {
+      time,
+      grow: towards(m.grow, this.opened ? 1 : this.waiting ? BUD + 0.07 + 0.05 * Math.sin(time * 4) : BUD, this.waiting ? 3 : 1.1),
+      colour: towards(m.colour, this.coloured ? 1 : 0, 1.4),
+      line: towards(m.line, pen.kind === 'away' ? 0 : 1, 3),
+      drawn: pen.kind === 'following' ? Math.max(0, at - this.from) : pen.kind === 'live' ? this.livePen(m.drawn, dt, pen.line) : pen.kind === 'drawn' ? m.drawn + dt * 3 : m.drawn,
+      lap: Math.abs(m.lap - this.lapGoal) < 0.005 ? this.lapGoal : towards(m.lap, this.lapGoal, 3),
+      settle: towards(m.settle, 1, 3),
+      ahead: towards(m.ahead, pen.kind === 'following' ? 0.05 : 0, 3),
+      swell: pen.kind === 'live' ? towards(m.swell, heard, 8) : heard,
+      listening: towards(m.listening, listening ? 1 : 0, 2.5),
+      yaw: this.orbit.yaw + (calm ? 0 : 0.05 * Math.sin(time * 0.17)),
+      pitch: this.orbit.pitch + (calm ? 0 : 0.03 * Math.sin(time * 0.13)),
+      zoom: this.orbit.zoom,
+    }
+    this.flower.aim(this.shift.x, this.shift.y)
+    this.flower.draw({ ...this.moment, zoom: this.moment.zoom * this.shift.scale })
+    this.keepPace(dt)
+  }
+
+  /** Sound arrives in bursts, so the pen keeps its own steady pace and only leans towards what has been committed. */
+  private livePen(drawn: number, dt: number, line: LiveLine) {
+    const ready = line.length / TRACE_RATE, slack = ready - drawn
+    return Math.min(ready, drawn + dt * (slack > 0.5 ? 4 : 1 + 2 * (slack - 0.06)))
+  }
+
+  /** Trade sharpness for smoothness on slower devices. */
+  private keepPace(dt: number) {
+    if (document.visibilityState !== 'visible' || dt >= 0.1) return
+    this.paces.push(dt)
+    if (this.paces.length < 60) return
+    const typical = this.paces.sort((a, b) => a - b)[30]
+    this.paces.length = 0
+    if (typical > 1 / 40 && this.ratio > 1) { this.ratio = Math.max(1, this.ratio - 0.35); this.resize() }
+  }
+}

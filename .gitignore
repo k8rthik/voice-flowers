@@ -1,0 +1,13 @@
+# Private recordings, and everything made from them
+/data/
+/web/public/
+/web/keepsakes/
+*.wav
+*.ogg
+*.m4a
+*.mp3
+*.mp4
+
+node_modules/
+dist/
+.DS_Store
