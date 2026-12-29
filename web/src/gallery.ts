@@ -1,117 +1,117 @@
 import { Flower } from './flower.ts'
 import { formOf } from './form.ts'
 import { GalleryError, decode, isMine, list, type Entry } from './gallery-store.ts'
+import { lanesFor, lapOf, placeOf } from './lanes.ts'
 
 const SIZE = 720, QUALITY = { strands: 9000, segments: 64 }
-/** How far beyond the screen flowers are kept drawn: a screen's width either way. */
-const NEARBY = '0px 100%'
+/** Pixels a second: slow enough to follow one flower across. */
+const DRIFT = 16
+/** Seconds a row rests after someone has moved it, or been brought to their own flower. */
+const REST = 2.5
+/** How quickly a row takes up a new speed, and how quickly it glides to a flower, per second. */
+const EASE = 2.2, GLIDE = 5
+/** A press that moves further than this is a drag, not a tap. */
+const SLIP = 6
+/** The list comes sixty at a time. This many pages is far more than anyone will watch go by. */
+const PAGES = 20
 
-/** Everyone's flowers in a single row, one at the centre and its neighbours receding into the dark. Each is drawn as it comes near the screen and let go once it is far away. */
+interface Shown { entry: Entry; canvas: HTMLCanvasElement; button: HTMLButtonElement; seen: boolean }
+interface Lane { element: HTMLElement; flowers: Shown[]; offset: number; speed: number; way: 1 | -1; goal: number | null; rest: number; held: boolean }
+
+/** Everyone's flowers, drifting past in rows that loop. Each is drawn as it nears the screen and let go once it is far away. */
 export class Gallery {
-  private readonly row: HTMLElement
-  /** Marks the end of the row, to know when more are wanted. */
-  private readonly last = document.createElement('i')
+  private readonly rows: HTMLElement
   private readonly note: HTMLElement
   private readonly film = document.createElement('canvas')
   private studio: Flower | null = null
-  private readonly shown = new Map<string, { entry: Entry; canvas: HTMLCanvasElement; button: HTMLButtonElement }>()
+  /** Newest first. */
+  private all: Shown[] = []
+  private lanes: Lane[] = []
   private readonly gone = new Set<string>()
-  private queue: string[] = []
+  private queue: Shown[] = []
   private drawing = false
-  private receding = false
-  private settling = 0
-  private next: string | null = null
+  private size = 0
+  private pitch = 0
+  private width = 0
+  private last = 0
+  private frame = 0
   private loading = false
-  private readonly near: IntersectionObserver
-  private readonly end: IntersectionObserver
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)')
 
   constructor(root: HTMLElement, private readonly open: (entry: Entry) => void) {
-    this.row = root.querySelector('#row')!
-    this.row.append(this.last)
+    this.rows = root.querySelector('#rows')!
     this.note = root.querySelector('#gallery-note')!
-    this.near = new IntersectionObserver(seen => {
-      for (const { target, isIntersecting } of seen) {
-        const id = (target as HTMLElement).dataset.id!, flower = this.shown.get(id)
-        if (!flower) continue
-        if (isIntersecting) { this.queue.push(id); this.draw() }
-        else { this.queue = this.queue.filter(q => q !== id); flower.canvas.width = 0; flower.button.classList.remove('drawn') }
-      }
-    }, { root: this.row, rootMargin: NEARBY })
-    this.end = new IntersectionObserver(([edge]) => { if (edge.isIntersecting && this.next) void this.more() }, { root: this.row, rootMargin: NEARBY })
-    this.row.addEventListener('scroll', () => this.recede(), { passive: true })
-    new ResizeObserver(() => this.recede()).observe(this.row)
-    /* A mouse wheel only turns one way, so let it move along the row. */
-    this.row.addEventListener('wheel', e => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+    new ResizeObserver(() => this.measure()).observe(this.rows)
+    this.rows.addEventListener('keydown', e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], lane = step && this.laneOf(e.target)
+      if (!step || !lane) return
       e.preventDefault()
-      /* Small steps would be pulled straight back, so let go while it turns and settle once it stops. */
-      this.row.style.scrollSnapType = 'none'
-      this.row.scrollLeft += e.deltaY
-      clearTimeout(this.settling)
-      this.settling = window.setTimeout(() => this.centre(this.nearest()), 160)
-    }, { passive: false })
-    this.row.addEventListener('keydown', e => {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
-      if (!step) return
-      e.preventDefault()
-      const all = [...this.row.querySelectorAll('button')]
-      all[all.indexOf(this.nearest()!) + step]?.focus({ preventScroll: true })
+      const at = lane.flowers.findIndex(f => f.button === e.target), next = lane.flowers[(at + step + lane.flowers.length) % lane.flowers.length]
+      next.button.style.visibility = 'visible'
+      next.button.focus({ preventScroll: true })
     })
-    this.row.addEventListener('focusin', e => { if (e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) this.centre(e.target) })
+    this.rows.addEventListener('focusin', e => { if (e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) this.centre(e.target) })
   }
 
-  /** Load the newest flowers, keeping any this browser has just added even if the list has not caught up. */
+  /** Set the rows moving, with everyone who has been added since, and bring one flower to the middle if asked. */
   async visit(highlight?: string) {
-    if (!this.shown.size) this.note.textContent = 'Gathering flowers'
-    this.next = null
-    await this.more()
-    if (!highlight) return
-    const { button } = this.shown.get(highlight) ?? {}
-    button?.scrollIntoView({ inline: 'center', block: 'nearest' })
-    button?.focus({ preventScroll: true })
+    this.start()
+    if (highlight) this.bring(highlight)
+    await this.gather()
+    if (highlight) this.bring(highlight)
+  }
+  /** Stop, as the gallery is no longer on screen. */
+  leave() {
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
   }
 
   /** Put a flower at the front, as its owner has just added it. */
   put(entry: Entry) {
-    this.drop(entry.id)
     this.gone.delete(entry.id)
-    this.place(entry, true)
-    this.describe()
+    this.release(entry.id)
+    this.all = [this.grow(entry), ...this.all]
+    this.arrange()
   }
   drop(id: string) {
     this.gone.add(id)
-    const flower = this.shown.get(id)
-    if (!flower) return
-    this.near.unobserve(flower.button)
-    flower.button.remove()
-    this.shown.delete(id)
-    this.recede()
-    this.describe()
+    this.release(id)
+    this.arrange()
+  }
+  private release(id: string) {
+    this.all.find(f => f.entry.id === id)?.button.remove()
+    this.all = this.all.filter(f => f.entry.id !== id)
+    this.queue = this.queue.filter(f => f.entry.id !== id)
   }
 
-  private async more() {
+  private async gather() {
     if (this.loading) return
     this.loading = true
+    if (!this.all.length) this.note.textContent = 'Gathering flowers'
     try {
-      const page = await list(this.next)
-      for (const entry of page.flowers) if (!this.shown.has(entry.id) && !this.gone.has(entry.id)) this.place(entry, false)
-      this.next = page.next
-      this.describe()
+      const found: Entry[] = []
+      let next: string | null = null
+      for (let page = 0; page < PAGES; page++) {
+        const { flowers, next: more }: Awaited<ReturnType<typeof list>> = await list(next)
+        found.push(...flowers)
+        next = more
+        if (!next) break
+      }
+      /* Anything added while the list was coming is kept, even if the list missed it. */
+      const known = new Set(this.all.map(f => f.entry.id)), fresh = found.filter(e => !known.has(e.id) && !this.gone.has(e.id))
+      if (fresh.length) this.all = [...this.all, ...fresh.map(e => this.grow(e))]
+      this.arrange()
     } catch (error) {
       this.note.textContent = error instanceof GalleryError ? error.message : 'The gallery could not be shown. Try again in a moment.'
     } finally {
       this.loading = false
-      /* Watching afresh asks again whether the end is still in sight, which it is on a tall screen. */
-      this.end.unobserve(this.last)
-      if (this.next) this.end.observe(this.last)
     }
   }
 
-  private describe() { this.note.textContent = this.shown.size ? '' : 'Nothing has grown here yet. Yours could be the first.' }
-
-  private place(entry: Entry, first: boolean) {
+  private grow(entry: Entry): Shown {
     const button = document.createElement('button'), canvas = document.createElement('canvas'), mine = isMine(entry.id)
     button.dataset.id = entry.id
+    button.style.visibility = 'hidden'
     button.setAttribute('aria-label', `${mine ? 'Your flower' : 'A flower'}, ${formOf(decode(entry.shape)).petals} petals`)
     button.append(canvas)
     if (mine) {
@@ -119,58 +119,160 @@ export class Gallery {
       label.textContent = 'yours'
       button.append(label)
     }
-    /* One that has fallen back comes to the middle first. */
-    button.addEventListener('click', () => (button === this.nearest() ? this.open(entry) : this.centre(button)))
-    this.shown.set(entry.id, { entry, canvas, button })
-    if (first) this.row.prepend(button)
-    else this.last.before(button)
-    this.near.observe(button)
-    this.recede()
+    button.addEventListener('click', () => this.open(entry))
+    return { entry, canvas, button, seen: false }
   }
 
-  private nearest(): HTMLButtonElement | null {
-    const middle = this.row.scrollLeft + this.row.clientWidth / 2, from = (b: HTMLElement) => Math.abs(b.offsetLeft - this.row.offsetLeft + b.offsetWidth / 2 - middle)
-    return [...this.shown.values()].map(f => f.button).reduce<HTMLButtonElement | null>((best, b) => (best && from(best) <= from(b) ? best : b), null)
-  }
-  private centre(button: HTMLButtonElement | null) {
-    if (!button) return
-    this.row.style.scrollSnapType = 'none'
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-    this.row.scrollTo({ left: button.offsetLeft - this.row.offsetLeft + (button.offsetWidth - this.row.clientWidth) / 2, behavior: calm ? 'auto' : 'smooth' })
-    clearTimeout(this.settling)
-    this.settling = window.setTimeout(() => { this.row.style.scrollSnapType = '' }, 700)
+  /** Deal the flowers out among as many rows as they need. */
+  private arrange() {
+    const count = lanesFor(this.all.length)
+    while (this.lanes.length < count) this.lanes = [...this.lanes, this.lane(this.lanes.length)]
+    for (const spare of this.lanes.slice(count)) spare.element.remove()
+    this.lanes = this.lanes.slice(0, count)
+    this.lanes.forEach((lane, i) => {
+      lane.flowers = this.all.filter((_, at) => at % count === i)
+      for (const { button } of lane.flowers) if (button.parentElement !== lane.element) lane.element.append(button)
+    })
+    this.rows.dataset.rows = String(count)
+    this.note.textContent = this.all.length ? '' : 'Nothing has grown here yet. Yours could be the first.'
+    this.measure()
   }
 
-  /** The flower in the middle is brightest and largest, and those beside it fall back. */
-  private recede() {
-    if (this.receding) return
-    this.receding = true
-    requestAnimationFrame(() => {
-      this.receding = false
-      const { left, width } = this.row.getBoundingClientRect(), middle = left + width / 2
-      const places = [...this.shown.values()].map(({ button }) => ({ button, x: button.offsetLeft + button.offsetWidth / 2 - this.row.scrollLeft - middle }))
-      for (const { button, x } of places) {
-        const away = Math.min(1, Math.abs(x) / (width * 0.62 + button.offsetWidth * 0.3))
-        button.style.setProperty('--near', (1 - 0.72 * away * away * (3 - 2 * away)).toFixed(3))
+  private measure() {
+    const first = this.lanes[0]?.element
+    if (!first) return
+    const style = getComputedStyle(this.rows)
+    this.width = this.rows.clientWidth
+    this.size = first.clientHeight
+    this.pitch = this.size + parseFloat(style.columnGap)
+    this.move(0)
+  }
+
+  private lane(index: number): Lane {
+    const element = document.createElement('div')
+    const lane: Lane = { element, flowers: [], offset: 0, speed: 0, way: index % 2 ? 1 : -1, goal: null, rest: 0, held: false }
+    this.rows.append(element)
+    let from = 0, at = 0, when = 0, dragged = false
+    element.addEventListener('pointerdown', e => {
+      if (e.button) return
+      from = at = e.clientX
+      when = e.timeStamp
+      dragged = false
+      Object.assign(lane, { held: true, goal: null, speed: 0 })
+    })
+    element.addEventListener('pointermove', e => {
+      if (!lane.held) return
+      if (!dragged && Math.abs(e.clientX - from) > SLIP) { dragged = true; element.setPointerCapture(e.pointerId) }
+      if (!dragged) return
+      const moved = e.clientX - at, took = Math.max(1, e.timeStamp - when) / 1000
+      lane.offset += moved
+      lane.speed += (Math.max(-2500, Math.min(2500, moved / took)) - lane.speed) * 0.4
+      at = e.clientX
+      when = e.timeStamp
+    })
+    const letGo = (e: PointerEvent) => {
+      if (!lane.held) return
+      lane.held = false
+      if (dragged) lane.rest = REST
+      if (e.timeStamp - when > 80) lane.speed = 0
+    }
+    element.addEventListener('pointerup', letGo)
+    element.addEventListener('pointercancel', letGo)
+    /* Letting go of a drag over a flower is not choosing it. */
+    element.addEventListener('click', e => { if (dragged && e.detail) { e.stopPropagation(); e.preventDefault() } }, true)
+    element.addEventListener('wheel', e => {
+      e.preventDefault()
+      lane.goal = null
+      lane.speed = 0
+      lane.rest = REST
+      lane.offset -= Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+    }, { passive: false })
+    return lane
+  }
+
+  private laneOf(target: EventTarget | null) { return this.lanes.find(l => l.flowers.some(f => f.button === target)) }
+  private bring(id: string) {
+    const flower = this.all.find(f => f.entry.id === id)
+    if (!flower) return
+    this.centre(flower.button, true)
+    flower.button.focus({ preventScroll: true })
+  }
+  /** Bring a flower to the middle the shorter way round, and rest there a while. */
+  private centre(button: HTMLButtonElement, atOnce = false) {
+    const lane = this.laneOf(button)
+    if (!lane) return
+    const goal = lane.offset - placeOf(lane.flowers.findIndex(f => f.button === button), lane.flowers.length, this.lapOf(lane), lane.offset)
+    lane.speed = 0
+    lane.rest = REST
+    if (atOnce || this.calm.matches) { lane.offset = goal; lane.goal = null; this.move(0) } else lane.goal = goal
+  }
+  private lapOf(lane: Lane) { return lapOf(lane.flowers.length, this.pitch, this.width) }
+
+  private start() {
+    if (this.frame) return
+    this.last = performance.now()
+    const step = (now: number) => {
+      this.frame = requestAnimationFrame(step)
+      /* After a hidden tab, carry on from where it was. */
+      const passed = Math.min(0.05, (now - this.last) / 1000)
+      this.last = now
+      this.move(passed)
+    }
+    this.frame = requestAnimationFrame(step)
+  }
+
+  private move(passed: number) {
+    for (const lane of this.lanes) {
+      if (!lane.flowers.length || !this.size) continue
+      const focused = lane.element.querySelector(':focus-visible') !== null
+      if (lane.goal !== null) {
+        lane.offset += (lane.goal - lane.offset) * (1 - Math.exp(-GLIDE * passed))
+        if (Math.abs(lane.goal - lane.offset) < 0.3) lane.goal = null
+      } else if (!lane.held) {
+        lane.rest = Math.max(0, lane.rest - passed)
+        const wanted = lane.rest || focused || this.calm.matches ? 0 : DRIFT * lane.way
+        lane.speed += (wanted - lane.speed) * (1 - Math.exp(-EASE * passed))
+        lane.offset += lane.speed * passed
       }
+      this.set(lane)
+    }
+  }
+
+  /** Put every flower in its place. Those in the middle are brightest, and the rest fall back into the dark. */
+  private set(lane: Lane) {
+    const lap = this.lapOf(lane), edge = this.width / 2 + this.size * 0.6
+    lane.flowers.forEach((flower, i) => {
+      const x = placeOf(i, lane.flowers.length, lap, lane.offset), far = Math.abs(x), { button } = flower
+      if (far < edge + this.size && !flower.seen) { flower.seen = true; this.queue.push(flower); this.draw() }
+      else if (far > edge + this.size * 2 && flower.seen) {
+        flower.seen = false
+        this.queue = this.queue.filter(f => f !== flower)
+        flower.canvas.width = 0
+        button.classList.remove('drawn')
+      }
+      const visibility = far < edge ? 'visible' : 'hidden'
+      if (button.style.visibility !== visibility) button.style.visibility = visibility
+      if (visibility === 'hidden') return
+      const away = Math.min(1, far / edge), near = 1 - away * away * (3 - 2 * away)
+      button.style.opacity = (0.2 + 0.8 * near).toFixed(3)
+      button.style.transform = `translate3d(${(x - this.size / 2).toFixed(2)}px, 0, 0) scale(${(0.8 + 0.2 * near).toFixed(4)})`
     })
   }
 
-  /** One at a time, a frame each, so scrolling stays smooth. */
+  /** One at a time, a frame each, so the rows stay smooth. */
   private draw() {
     if (this.drawing) return
     this.drawing = true
     const step = () => {
-      const id = this.queue.shift(), flower = id && this.shown.get(id)
-      if (!id) { this.drawing = false; return }
-      if (flower) {
-        if (!this.studio) { this.studio = new Flower(this.film, QUALITY); this.studio.resize(SIZE, SIZE, 1) }
-        this.studio.shape(formOf(decode(flower.entry.shape)))
-        this.studio.draw({ time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0.16, pitch: 0.36, zoom: 1.12 })
-        flower.canvas.width = flower.canvas.height = SIZE
-        flower.canvas.getContext('2d')?.drawImage(this.film, 0, 0)
-        flower.button.classList.add('drawn')
-      }
+      const flower = this.queue.shift()
+      if (!flower) { this.drawing = false; return }
+      if (!this.studio) { this.studio = new Flower(this.film, QUALITY); this.studio.resize(SIZE, SIZE, 1) }
+      this.studio.shape(formOf(decode(flower.entry.shape)))
+      this.studio.draw({ time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0.16, pitch: 0.36, zoom: 1.12 })
+      const across = Math.min(SIZE, Math.ceil(this.size * 1.18 * Math.min(2, devicePixelRatio)))
+      flower.canvas.width = flower.canvas.height = across
+      flower.canvas.getContext('2d')?.drawImage(this.film, 0, 0, across, across)
+      flower.button.classList.add('drawn')
       requestAnimationFrame(step)
     }
     requestAnimationFrame(step)

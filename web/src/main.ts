@@ -138,7 +138,7 @@ function start() {
     }
   })
 
-  return { stage, present, open, play, hush: () => { setKey(false); player?.pause() } }
+  return { stage, present, open, play, explain: () => setKey(true), hush: () => { setKey(false); player?.pause() } }
 }
 
 /** Someone's finished flower, sent as a link. */
@@ -254,10 +254,11 @@ function openStudio() {
 interface Grown { voice: Voice; recording: Recording; line: LiveLine; print: Float32Array; entry: Entry | null }
 
 /** Everything to do with other people's flowers: looking round them, adding yours, and taking it away again. */
-function tendGallery({ stage, present, open, hush }: ReturnType<typeof start>, own: () => Grown | null, leave: () => void) {
+function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof start>, own: () => Grown | null, leave: () => void) {
   let looking: Entry | null = null
   const adding = find<HTMLButtonElement>('add'), visiting = find('visit'), note = find('note')
   const gallery = new Gallery(find('gallery'), entry => {
+    gallery.leave()
     looking = entry
     hush()
     stage.pen = { kind: 'away' }
@@ -266,6 +267,7 @@ function tendGallery({ stage, present, open, hush }: ReturnType<typeof start>, o
     stage.paused = false
     show()
     open()
+    explain()
   })
   const say = (words: string) => { note.textContent = words }
 
@@ -290,6 +292,7 @@ function tendGallery({ stage, present, open, hush }: ReturnType<typeof start>, o
   }
   visiting.addEventListener('click', () => {
     if (!inScene('gallery')) return enter(looking?.id)
+    gallery.leave()
     stage.paused = false
     stage.startAfresh()
     document.documentElement.style.removeProperty('--tint')

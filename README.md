@@ -19,6 +19,9 @@ A voice has one flower. The full voiceprint is remembered only in the browser it
 with the next recording, so the same voice is offered a replacement and a friend on the same phone gets their own. A
 voice on a new device cannot be recognized, because that would mean keeping voiceprints.
 
+The gallery drifts by itself in rows that loop: one row for up to six flowers, a second and a third as more arrive
+(`lanes.ts`). Opening a flower shows what shapes it.
+
 The page expects `/api/voice-flowers` on the site that serves it: `GET ?before=` lists, `POST { shape }` adds and returns
 `{ id, key }`, `PUT { id, key, shape }` replaces, and `DELETE { id, key }` removes. Every reply is
 `{ success, data, error }`. In development it is passed on to a site running at `localhost:3000`.
