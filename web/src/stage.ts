@@ -169,7 +169,7 @@ export class Stage {
   private ruffle(dt: number) {
     if (calm) return
     this.hand.step(dt)
-    const { at } = this.hand, spot = at && this.moment.grow > 0.9 ? this.flower.under(at.x, at.y) : null
+    const { at } = this.hand, spot = at && this.moment.grow > 0.75 ? this.flower.under(at.x, at.y) : null
     this.stir = stirred(this.stir, spot && Math.hypot(spot.x, spot.y) < WITHIN ? spot : null, this.hand.strength, dt)
   }
 

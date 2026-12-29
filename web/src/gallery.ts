@@ -54,7 +54,7 @@ export class Gallery {
       if (!step || !lane) return
       e.preventDefault()
       const at = lane.flowers.findIndex(f => f.button === e.target), next = lane.flowers[(at + step + lane.flowers.length) % lane.flowers.length]
-      next.button.style.visibility = 'visible'
+      next.button.style.visibility = ''
       next.button.focus({ preventScroll: true })
     })
     this.rows.addEventListener('focusin', e => { if (e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) this.centre(e.target) })
@@ -260,7 +260,8 @@ export class Gallery {
         flower.stir = null
         button.classList.remove('drawn')
       }
-      const visibility = far < edge ? 'visible' : 'hidden'
+      /* Never 'visible': that would keep it in the way even once the gallery itself is hidden. */
+      const visibility = far < edge ? '' : 'hidden'
       if (button.style.visibility !== visibility) button.style.visibility = visibility
       if (visibility === 'hidden') return
       const away = Math.min(1, far / edge), near = 1 - away * away * (3 - 2 * away)
