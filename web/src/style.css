@@ -74,8 +74,7 @@ nav a:hover, nav button:hover { color: var(--ink); }
 #gallery { inset: 0; display: flex; flex-direction: column; background: #000; text-align: center; }
 #gallery:focus { outline: none; }
 #gallery header { padding: calc(env(safe-area-inset-top) + clamp(4rem, 9svh, 6rem)) 1.5rem 0; }
-#gallery header p, #gallery-note { color: var(--soft); }
-#gallery header p { margin-top: 0.4rem; }
+#gallery-note { color: var(--soft); }
 /* Rows that drift by themselves. More of them means smaller flowers, but the dark between them stays. */
 #rows { --flower: min(56svh, 74vw, 34rem); --between: 0rem; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--between) clamp(3rem, 9vw, 9rem); overflow: hidden; }
 #rows[data-rows='2'] { --flower: min(30svh, 60vw, 24rem); --between: 6svh; }
