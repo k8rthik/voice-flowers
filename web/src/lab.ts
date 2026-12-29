@@ -3,7 +3,8 @@ import { HOP, SAMPLE_RATE } from './analysis/pitch.ts'
 import { Flower, QUALITY, type Moment } from './flower.ts'
 import { TRAITS } from './analysis/traits.ts'
 import { inTheMoment, formOf } from './form.ts'
-import { TRACE_RATE, driftAt, lineOf, sample, spokenSpan, swellOf, unpackTrace, type Trace } from './trace.ts'
+import { loopSpan } from './ribbon.ts'
+import { TRACE_RATE, driftAt, lineOf, sample, swellOf, unpackTrace, type Trace } from './trace.ts'
 import '@fontsource-variable/ysabeau'
 import { poster } from './poster.ts'
 import { Voice } from './voice.ts'
@@ -28,7 +29,7 @@ function pretend(): Trace {
 }
 const recorded = slug ? await fetch(`/voices/${slug}/trace.json`) : null
 const trace = recorded?.headers.get('content-type')?.includes('json') ? unpackTrace(await recorded.json()) : pretend()
-const swell = swellOf(trace), [first, last] = spokenSpan(trace), from = first / TRACE_RATE, lap = (last - first) / TRACE_RATE
+const swell = swellOf(trace), [first, frames] = loopSpan(trace), from = first / TRACE_RATE, lap = frames / TRACE_RATE
 const flower = new Flower(document.querySelector('canvas')!, params.has('photo') ? QUALITY.photo : QUALITY.desktop)
 const form = formOf(voice)
 flower.trace(trace)
@@ -39,7 +40,7 @@ const draw = (at: number | null, extra: Partial<Moment> = {}) => {
   flower.shape(inTheMoment(form, Object.fromEntries(TRAITS.map(t => [t, now[t] * amount])) as typeof STILL))
   flower.draw({
   time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0.05, lap, settle: 1,
-  ...(at === null ? { line: 0, drawn: 0, swell: 0, listening: 0 } : { line: 1, drawn: Math.max(0, at - from), swell: sample(swell, at), listening: 1 }), ...extra,
+  ...(at === null ? { line: 0, drawn: 0, swell: 0, listening: 0, pinch: 0 } : { line: 1, drawn: Math.max(0, at - from), swell: sample(swell, at), listening: 1, pinch: 1 }), ...extra,
   })
 }
 const at = params.get('at')
@@ -47,6 +48,6 @@ draw(at === null ? null : Number(at))
 /** Any voice, optionally mid-phrase, without reloading. For contact sheets. */
 const show = (voice: Pick<Voice, 'traits' | 'fingerprint'>, now = STILL) => {
   flower.shape(inTheMoment(formOf({ version: 4, ...voice }), { ...STILL, ...now }))
-  flower.draw({ time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0, line: 0, drawn: 0, lap: 1, settle: 1, swell: 0, listening: 0 })
+  flower.draw({ time: 3, grow: 1, colour: 1, yaw: 0.16, pitch: 0.36, zoom: 1, ahead: 0, line: 0, drawn: 0, lap: 1, settle: 1, swell: 0, listening: 0, pinch: 0 })
 }
 Object.assign(window, { from, poster: () => poster(voice), show, draw, flower, trace, ready: true })

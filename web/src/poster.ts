@@ -27,7 +27,7 @@ export async function poster(voice: Voice, width = WIDE): Promise<HTMLCanvasElem
     studio.resize(width, height, 1)
     studio.aim(-0.03, 0.12)
     /* Every kind of flower already leans to show itself best. Come down a little from there, but never as far as its side. */
-    studio.draw({ time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, settle: 1, ahead: 0, swell: 0, listening: 0, yaw: 0.34, pitch: 0.66 - tilt * 0.75, zoom: 1.62 })
+    studio.draw({ time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, settle: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0.34, pitch: 0.66 - tilt * 0.75, zoom: 1.62 })
     g.drawImage(film, 0, 0)
   } finally {
     studio.dispose()

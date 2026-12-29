@@ -41,7 +41,7 @@ export function buildKey(root: HTMLElement, stage: Stage, home: Voice) {
 
   const print = document.createElement('div')
   print.className = 'trait'
-  print.innerHTML = '<h3>Fingerprint</h3>'
+  print.innerHTML = '<h3>Fingerprint</h3><p>What makes a voice recognizable as one person’s, and what sets the colors, the stamens and the folds in the petals.</p>'
   const swap = document.createElement('button')
   swap.className = 'swap'
   swap.textContent = 'Try someone else’s'

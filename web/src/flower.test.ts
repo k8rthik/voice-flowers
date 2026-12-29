@@ -9,7 +9,8 @@ import population from './population.json'
 import { MOST_PETALS, MOST_RINGS, between, formOf, inTheMoment, shapeOf } from './form.ts'
 import { DRIFT_RATE } from './analysis/traits.ts'
 import { LiveLine } from './live-line.ts'
-import { TRACE_RATE, closedLoop, lineOf, packTrace, swellOf, traceOf, unpackTrace } from './trace.ts'
+import { loopOf } from './ribbon.ts'
+import { TRACE_RATE, lineOf, packTrace, swellOf, traceOf, unpackTrace } from './trace.ts'
 import { FINGERPRINT_SIZE, Population, placeAmong, rankOf, type Voice } from './voice.ts'
 
 const voice = (all = 0.5): Voice => ({ version: 4, traits: Object.fromEntries(TRAITS.map(t => [t, all])) as Voice['traits'], fingerprint: Array(4).fill(all) })
@@ -146,16 +147,6 @@ describe('the line', () => {
     expect(t.voiced[106]).toBeGreaterThan(0.95)
     expect(t.voiced[230]).toBe(0)
   })
-  it('closes into a circle, whatever silence surrounds the voice', () => {
-    const frames = 700, f0 = new Float32Array(frames)
-    for (let i = 150; i < 560; i++) f0[i] = 150 * 2 ** ((i - 150) / 900)
-    const open = lineOf({ f0, level: new Float32Array(frames).fill(-20) }), loop = closedLoop(open), end = loop.height.length - 1
-    expect(loop.seconds).toBeCloseTo(4.1, 1)
-    expect(Math.abs(open.height[555] - open.height[155])).toBeGreaterThan(0.1)
-    expect(loop.height[end]).toBeCloseTo(loop.height[0], 3)
-    expect(loop.loud[end]).toBeCloseTo(loop.loud[0], 3)
-    expect([loop.voiced[0], loop.voiced[end]]).toEqual([1, 1])
-  })
   it('swells once for a phrase instead of jolting for each syllable', () => {
     const swell = swellOf(line(() => 150)), middle = swell.slice(1.5 * TRACE_RATE, 3 * TRACE_RATE)
     expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(0.15)
@@ -188,19 +179,46 @@ describe('speaking right now', () => {
   })
 })
 
-describe('the line drawn live', () => {
-  it('never moves once drawn, and ends close to the finished line', () => {
-    const heard = listen(talk(6, t => 160 * 2 ** (Math.sin(t * 2) / 4))), live = new LiveLine(2000)
-    let before = live.asLine()
-    heard.f0.forEach((hz, i) => {
-      live.push(hz, heard.level[i])
-      if (i % 40) return
-      const after = live.asLine()
-      if (live.length > 41) before.height.forEach((h, k) => expect(after.height[k]).toBe(h))
-      before = after
-    })
-    const finished = lineOf(heard), middle = Array.from({ length: 400 }, (_, i) => Math.abs(finished.height[i + 80 + live.waited] - before.height[i + 80]))
-    expect(middle.reduce((a, b) => a + b) / 400).toBeLessThan(0.08)
+describe('the ribbon', () => {
+  /** Someone thinking out loud: words, a click, a long pause, a slipped octave, more words. */
+  const halting = () => {
+    const f0 = new Float32Array(1400), level = new Float32Array(1400).fill(-62)
+    const say = (from: number, to: number, hz: number) => { for (let i = from; i < to; i++) { f0[i] = i % 23 > 17 ? 0 : hz * 2 ** (Math.sin(i / 40) / 4); level[i] = -24 - 8 * Math.abs(Math.sin(i / 13)) } }
+    say(80, 330, 150); f0.fill(140, 400, 403); say(560, 800, 190); f0.fill(75, 640, 644); say(960, 1250, 130)
+    return { f0, level }
+  }
+  const live = (upTo = 1400) => { const { f0, level } = halting(), line = new LiveLine(2000); for (let i = 0; i < upTo; i++) line.push(f0[i], level[i]); return line }
+
+  it('never changes what is already drawn', () => {
+    const whole = live().ribbon
+    for (const upTo of [300, 700, 1100]) {
+      const early = live(upTo).ribbon
+      expect(whole.place.slice(0, early.length * 4)).toEqual(early.place.slice(0, early.length * 4))
+      expect(whole.open.slice(0, early.length)).toEqual(early.open.slice(0, early.length))
+    }
+  })
+  it('never breaks or jumps, through clicks, pauses and slips', () => {
+    for (const ribbon of [live().ribbon, loopOf(lineOf(halting()))]) {
+      expect(ribbon.place.every(Number.isFinite)).toBe(true)
+      for (let i = 1; i < ribbon.length; i++) {
+        expect(Math.abs(ribbon.open[i] - ribbon.open[i - 1])).toBeLessThan(0.05)
+        for (let k = 0; k < 4; k++) {
+          expect(Math.abs(ribbon.place[i * 4 + k] - ribbon.place[i * 4 - 4 + k])).toBeLessThan(0.03)
+          expect(Math.abs(ribbon.speed[i * 4 + k] - ribbon.speed[i * 4 - 4 + k])).toBeLessThan(0.25)
+        }
+      }
+    }
+  })
+  it('gathers to a hair and drifts home in a pause, and opens again after it', () => {
+    const line = live(), at = (frame: number) => frame - line.waited
+    expect(line.ribbon.open[at(300)]).toBeGreaterThan(0.4)
+    expect(line.ribbon.open[at(550)]).toBeLessThan(0.05)
+    expect(line.ribbon.open[at(780)]).toBeGreaterThan(0.4)
+  })
+  it('meets itself exactly where the circle closes', () => {
+    const loop = loopOf(lineOf(halting())), end = loop.length - 1
+    expect(loop.open[end]).toBeCloseTo(loop.open[0], 3)
+    for (let k = 0; k < 4; k++) { expect(loop.place[end * 4 + k]).toBeCloseTo(loop.place[k], 2); expect(loop.speed[end * 4 + k]).toBeCloseTo(loop.speed[k], 1) }
   })
 })
 

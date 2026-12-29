@@ -153,47 +153,67 @@ void main() {
   outColour = vec4(vColour * edge * edge, 1.0);
 }`
 
-/** The line a voice draws. Lies flat to the viewer however the flower is turned, so it can always be followed. */
+/** The ribbon a voice draws. Lies flat to the viewer however the flower is turned, so it can always be followed. */
 export const lineVertex = /* glsl */ `
 precision highp float;
 in vec2 when;                   /* seconds, side */
-in vec4 now, was;               /* height, slope, loudness, voice: as finished, and as first drawn */
-uniform float uCentre, uSettle, uLap;
-uniform vec2 uBand, uArc;
-out vec3 vInk;
-out float vSide;
+in vec4 nowPlace, nowSpeed, wasPlace, wasSpeed;
+in float nowOpen, wasOpen;
+in vec2 strand;                 /* across the ribbon -1..1, random */
+uniform float uCentre, uSettle, uLap, uDrawn, uTwist, uTurning, uHair, uPinch;
+uniform vec2 uArc;
+out vec3 vInk;                  /* seconds, how open, sheen */
+out vec2 vThread;               /* side, across */
+
+const float HOME = 1.3, REACH = 0.19;
+
+/* Threads between two fastenings follow a mixture of both. */
+float between(vec4 four, float at) {
+  float i = clamp(at, 0.0, 2.9999), f = fract(i);
+  f = f * f * (3.0 - 2.0 * f);
+  return i < 1.0 ? mix(four.x, four.y, f) : i < 2.0 ? mix(four.y, four.z, f) : mix(four.z, four.w, f);
+}
+
 void main() {
-  vec4 ink = mix(was, now, uSettle);
-  float angle = uArc.x - uArc.y * when.x / uLap;
-  float r = mix(uBand.x, uBand.y, ink.x);
+  float s = strand.x, away = uDrawn - when.x;
+  /* Every thread runs through the eye of the pen, and the ribbon opens out again behind it. */
+  float eye = uPinch * exp(-away * away / (away > 0.0 ? 0.11 : 0.02));
+  float at = mix((s * 0.5 + 0.5) * 3.0, 0.6, eye);
+  float place = mix(between(wasPlace, at), between(nowPlace, at), uSettle);
+  float speed = mix(between(wasSpeed, at), between(nowSpeed, at), uSettle);
+  float open = mix(wasOpen, nowOpen, uSettle);
+
+  /* The ribbon turns slowly over along its length, so it narrows to an edge and widens again. */
+  float phase = when.x * mix(uTurning, uTwist, uSettle);
+  float turn = cos(phase), wide = mix(0.003, 0.105, open) * (1.0 - 0.94 * eye);
+  float offset = wide * (s * (0.30 + 0.70 * turn) + 0.16 * sin(phase * 2.0 + s * 3.0));
+
+  float angle = uArc.x - uArc.y * when.x / uLap, r = HOME + REACH * place + offset;
   vec2 outward = vec2(cos(angle), sin(angle)), onward = vec2(sin(angle), -cos(angle));
-  vec2 along = normalize(outward * ink.y * (uBand.y - uBand.x) + onward * r * uArc.y / uLap);
-  vec2 at = outward * r + vec2(-along.y, along.x) * when.y * (0.014 + 0.036 * ink.z);
-  gl_Position = projectionMatrix * vec4(at, -uCentre, 1.0);
-  vInk = vec3(when.x, ink.zw);
-  vSide = when.y;
+  vec2 along = normalize(outward * REACH * speed + onward * r * uArc.y / uLap);
+  float thick = uHair * (0.8 + 0.8 * strand.y) * (1.0 + 0.7 * open);
+  vec2 point = outward * r + vec2(-along.y, along.x) * when.y * thick;
+  gl_Position = projectionMatrix * vec4(point, -uCentre, 1.0);
+  vInk = vec3(when.x, open, 0.55 + 0.45 * abs(sin(phase + s * 1.2)));
+  vThread = vec2(when.y, s);
 }`
 
 export const lineFragment = /* glsl */ `
 precision highp float;
 in vec3 vInk;
-in float vSide;
-uniform float uDrawn, uShow, uAhead, uTwist;
-uniform vec3 uGlow;
+in vec2 vThread;
+uniform float uDrawn, uShow, uAhead, uColour;
+uniform vec3 uGlow, uEdge;
 out vec4 outColour;
 void main() {
-  /* A few silk threads twisted together, inside a soft body. */
-  float body = 0.30 * exp(-vSide * vSide * 6.0);
-  for (int i = 0; i < 4; i++) {
-    float strand = 0.52 * sin(vInk.x * uTwist + float(i) * 1.7);
-    float off = (vSide - strand) * 7.0;
-    body += 0.42 * exp(-off * off);
-  }
-  float drawn = smoothstep(uDrawn, uDrawn - 0.05, vInk.x);
-  float fresh = exp(-max(0.0, uDrawn - vInk.x) * 1.5) * drawn;
-  float light = uAhead * (1.0 - drawn) + drawn * (0.42 + 1.5 * fresh);
-  vec3 colour = mix(uGlow, vec3(1.0), 0.05 + 0.5 * fresh);
-  outColour = vec4(colour * body * light * vInk.z * uShow, 1.0);
+  float body = 1.0 - vThread.x * vThread.x;
+  float away = uDrawn - vInk.x, drawn = smoothstep(-0.02, 0.02, away);
+  float warm = exp(-max(0.0, away) * 1.1), hot = exp(-max(0.0, away) * 9.0);
+  float light = mix(uAhead, 0.52 + 0.55 * warm + 2.4 * hot, drawn);
+  /* Gathered threads lie on top of each other, so each gives less and the hair stays as fine as it looks. */
+  light *= mix(0.085, 1.0, smoothstep(0.0, 0.55, vInk.y)) * vInk.z * (1.0 - 0.45 * vThread.y * vThread.y);
+  vec3 dye = mix(vec3(0.62, 0.70, 0.95), mix(uGlow, uEdge, 0.5 + 0.5 * vThread.y), uColour);
+  outColour = vec4(mix(dye, vec3(1.0), 0.55 * hot * drawn) * body * body * light * uShow * 0.30, 1.0);
 }`
 
 export const dotVertex = /* glsl */ `

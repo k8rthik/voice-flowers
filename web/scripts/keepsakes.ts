@@ -30,7 +30,7 @@ try {
   const photos: Record<string, [at: number | null, extra: object]> = {
     'flower': [null, {}],
     ...(spoken && {
-      'with-its-line': [seconds, { listening: 0, swell: 0, drawn: seconds + 1 }] as [number, object],
+      'with-its-line': [seconds, { listening: 0, swell: 0, pinch: 0, drawn: seconds + 2 }] as [number, object],
       'mid-sentence': [seconds * 0.55, {}] as [number, object],
     }),
   }
@@ -48,7 +48,7 @@ try {
     const ease = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
     for (let f = 0; f < (seconds + 4.5) * FPS; f++) {
       const t = f / FPS, at = t - 2, over = ease((at - seconds) / 1.2)
-      const extra = { time: t, grow: 0.34 + 0.66 * ease((t - 0.3) / 2.4), line: ease((t - 1) / 1), listening: ease(at / 0.6) * (1 - over), drawn: Math.max(0, at - from), ahead: 0.05 * (1 - over), yaw: 0.16 + 0.05 * Math.sin(t * 0.3) }
+      const extra = { time: t, grow: 0.34 + 0.66 * ease((t - 0.3) / 2.4), line: ease((t - 1) / 1), listening: ease(at / 0.6) * (1 - over), drawn: Math.max(0, at - from) + 3 * Math.max(0, at - seconds), pinch: 1 - over, ahead: 0.05 * (1 - over), yaw: 0.16 + 0.05 * Math.sin(t * 0.3) }
       if (!ffmpeg.stdin.write(await shoot(Math.min(seconds, Math.max(0, at)), extra, 'image/jpeg'))) await once(ffmpeg.stdin, 'drain')
     }
     ffmpeg.stdin.end()

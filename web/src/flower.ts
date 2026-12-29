@@ -5,9 +5,10 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { dotFragment, dotVertex, finishFragment, lineFragment, lineVertex, silkFragment, silkVertex } from './shaders.ts'
 import { MOST_RINGS, oklch, shapeOf, type Form, type Rgb, type Ring } from './form.ts'
-import { BAND, LineGeometry } from './line.ts'
+import { LineGeometry } from './line.ts'
 import type { LiveLine } from './live-line.ts'
-import { closedLoop, spokenSpan, type Line } from './trace.ts'
+import { loopOf, loopSpan } from './ribbon.ts'
+import { TRACE_RATE, type Line } from './trace.ts'
 
 /** Everything that decides one image. The same moment always draws the same picture. */
 export interface Moment {
@@ -17,6 +18,7 @@ export interface Moment {
   line: number          // how visible the drawn line is
   drawn: number         // seconds of the line drawn so far, from the first sound
   lap: number           // seconds that fill one lap of the circle
+  pinch: number         // 1 while the ribbon is running through the pen
   settle: number        // 0 shows the line as first drawn live, 1 as finished
   ahead: number         // how visible the rest of the line is
   swell: number         // how strongly the petals by the pen respond
@@ -35,8 +37,8 @@ export const QUALITY = {
 
 const FIELD_OF_VIEW = 32
 const REFERENCE_STRANDS = 9000
-/** How fast the line's threads wind round each other, in radians a second. */
-const TWIST = 6
+/** How fast the ribbon turns over along its length, in radians a second. */
+const TURNING = 0.8
 const RESTING_FRAME = 1.34, DRAWING_FRAME = 1.62
 const TAU = Math.PI * 2
 /** Where a lap starts, and how far it goes: from the top, all the way round. */
@@ -114,7 +116,7 @@ export class Flower {
     const empty = () => new THREE.BufferGeometry()
     this.veil = new THREE.Mesh(empty(), threads(1))
     this.silk = new THREE.Mesh(empty(), threads(0))
-    this.line = new THREE.Mesh(empty(), material(lineVertex, lineFragment, { uCentre: u(4), uDrawn: u(0), uShow: u(0), uAhead: u(0), uSettle: u(1), uTwist: u(TWIST), uLap: u(1), uBand: u(new THREE.Vector2(...BAND)), uArc: u(new THREE.Vector2(...ARC)) }))
+    this.line = new THREE.Mesh(empty(), material(lineVertex, lineFragment, { uCentre: u(4), uDrawn: u(0), uShow: u(0), uAhead: u(0), uSettle: u(1), uTwist: u(TURNING), uTurning: u(TURNING), uHair: u(0.003), uPinch: u(0), uEdge: u(new THREE.Vector3(1, 1, 1)), uLap: u(1), uArc: u(new THREE.Vector2(...ARC)) }))
     const seeds = Array.from({ length: 700 }, (_, i) => { const r = 0.0064 * Math.sqrt(i), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r, 0.2 - r * r * 2.8, 1.4 + (i % 5) * 0.2] })
     this.heart = new THREE.Points(empty().setAttribute('grain', new THREE.Float32BufferAttribute(seeds.flat(), 4)), material(dotVertex, dotFragment, {}))
     this.heart.geometry.setDrawRange(0, seeds.length)
@@ -154,6 +156,7 @@ export class Flower {
     })
     f.uPoint.value = shape.point; f.uFray.value = shape.fray; f.uSweep.value = shape.sweep
     f.uWave.value = shape.ripple; f.uUneven.value = shape.uneven; f.uPleats.value = shape.pleats
+    this.line.material.uniforms.uEdge.value.copy(vec3(oklch(0.74, 0.17, form.rimHue)))
     this.shared.uGlow.value.copy(vec3(oklch(0.86, 0.11, form.heartHue)))
     const gain = (REFERENCE_STRANDS / this.quality.strands)
     this.silk.material.uniforms.uGain.value = 0.07 * gain
@@ -162,20 +165,19 @@ export class Flower {
 
   /** The finished line for a recording, and how it looked while it was being drawn, if it was. */
   trace(trace: Line, live?: LiveLine) {
-    const loop = closedLoop(trace), shift = live ? spokenSpan(trace)[0] - live.waited : 0
-    /* A whole number of twists, so the threads meet where the circle closes. */
-    this.line.material.uniforms.uTwist.value = (TAU * Math.max(1, Math.round((TWIST * loop.seconds) / TAU))) / loop.seconds
-    this.replace(this.line, new LineGeometry(loop.loud.length, loop, live?.asLine(), shift))
+    const loop = loopOf(trace), seconds = loop.length / TRACE_RATE, shift = live ? loopSpan(trace)[0] - live.waited : 0
+    /* A whole number of half turns, so the ribbon is the same way up where the circle closes. */
+    this.line.material.uniforms.uTwist.value = (TAU * Math.max(1, Math.round((TURNING * seconds) / TAU))) / seconds
+    this.replace(this.line, new LineGeometry(loop.length, loop, live?.ribbon, shift))
     this.line.visible = true
   }
 
   /** Start an empty line to be drawn as someone talks. */
   beginLine(points: number) {
-    this.line.material.uniforms.uTwist.value = TWIST
     this.replace(this.line, new LineGeometry(points))
     this.line.visible = true
   }
-  extendLine(live: LiveLine) { (this.line.geometry as LineGeometry).extend(live) }
+  extendLine(live: LiveLine) { (this.line.geometry as LineGeometry).extend(live.ribbon) }
 
   private replace(mesh: THREE.Mesh, geometry: THREE.BufferGeometry) { mesh.geometry.dispose(); mesh.geometry = geometry }
 
@@ -190,6 +192,8 @@ export class Flower {
     const across = Math.min(width, height) * pixelRatio
     this.shared.uViewport.value.set(width * pixelRatio, height * pixelRatio)
     this.shared.uPixel.value = across / 900
+    /* About a pixel and a half on a small screen, and a fine hair on a large one. */
+    this.line.material.uniforms.uHair.value = Math.max(0.0021, 1.9 / across)
     this.silk.material.uniforms.uWidth.value = Math.max(1.15, across / 900)
     this.veil.material.uniforms.uWidth.value = across / 42
   }
@@ -217,7 +221,7 @@ export class Flower {
     s.uPen.value.set(ARC[0] - (ARC[1] * m.drawn) / m.lap, m.swell, m.listening, m.swell * m.listening)
     s.uFocalDepth.value = distance - 0.2
     l.uCentre.value = distance
-    l.uDrawn.value = m.drawn; l.uLap.value = m.lap; l.uSettle.value = m.settle; l.uShow.value = m.line; l.uAhead.value = m.ahead
+    l.uDrawn.value = m.drawn; l.uLap.value = m.lap; l.uSettle.value = m.settle; l.uShow.value = m.line; l.uAhead.value = m.ahead; l.uPinch.value = m.pinch
     this.composer.render()
   }
 

@@ -2,9 +2,10 @@
 
 Talk for twenty seconds and grow the one flower that belongs to your voice.
 
-Play the recording and the voice draws a line around the flower, clockwise from the top. Further out is higher,
-thicker is louder, and a gap is a pause. Meanwhile the flower takes on the way each phrase is spoken: a breathy moment
-softens it, a rushed one winds it round, and it eases home in the pauses.
+As you talk, your voice draws a ribbon of silk around the flower, clockwise from the top. It moves outward as your pitch
+rises and opens as you get louder. It never breaks: in a pause it gathers to a single hair and drifts home. Play the
+recording back and the flower takes on the way each phrase is spoken too. A breathy moment frays it, a rushed one winds
+it round, and it eases home in the pauses.
 
 Recordings are analysed in the browser and never leave it.
 

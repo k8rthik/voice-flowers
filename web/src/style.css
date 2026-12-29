@@ -18,9 +18,10 @@ h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem); font-weight: 290; line-he
 #home { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 0.6rem); left: 1.2rem; min-height: 44px; display: flex; align-items: center; color: var(--soft); text-decoration: none; transition: color 0.3s; }
 #home:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 0.25em; }
 
-.scene { position: fixed; left: 0; right: 0; opacity: 0; visibility: hidden; transition: opacity 0.7s ease, visibility 0.7s; }
+/* Words leave before the next ones arrive, so they never overlap. */
+.scene { position: fixed; left: 0; right: 0; opacity: 0; visibility: hidden; transition: opacity 0.22s ease, visibility 0.22s; }
 [data-scene='sealed'] #gate, [data-scene='gift'] #gift, [data-scene='invite'] #invite, [data-scene='listening'] #listening,
-[data-scene='growing'] #growing, [data-scene='flower'] #controls, [data-scene='trouble'] #trouble { opacity: 1; visibility: visible; }
+[data-scene='growing'] #growing, [data-scene='flower'] #controls, [data-scene='trouble'] #trouble { opacity: 1; visibility: visible; transition: opacity 0.6s ease 0.25s, visibility 0s 0.25s; }
 .low { bottom: max(6vh, calc(env(safe-area-inset-bottom) + 1.5rem)); padding: 0 1.5rem; text-align: center; pointer-events: none; }
 .low button { pointer-events: auto; margin-top: 0.9rem; }
 .low p { color: var(--soft); margin-top: 0.35rem; }

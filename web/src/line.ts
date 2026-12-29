@@ -1,60 +1,68 @@
 import * as THREE from 'three'
-import type { LiveLine } from './live-line.ts'
-import { TRACE_RATE, type Line } from './trace.ts'
+import { THREADS, type Ribbon } from './ribbon.ts'
+import { TRACE_RATE } from './trace.ts'
 
-/** The band the line is drawn in, as distances from the flower's centre. Shared with the shader. */
-export const BAND = [1.1, 1.5] as const
-const FIELDS = 4 // height, slope, loudness, voice
+export const STRANDS = 46
 
-/** The line's direction is read over this many points, so stored rounding never shows as speckle. */
-const SLOPE_OVER = 8
-
-type Shape = Pick<Line, 'height' | 'loud' | 'voiced'>
-
-/** Never look back past the start of a stroke: the pen may have landed somewhere new. */
-function strokeStart(voiced: Float32Array, j: number) {
-  let k = j
-  while (k > 0 && j - k < SLOPE_OVER && voiced[k - 1] > 0.05) k--
-  return k
+/** The pieces of a ribbon each vertex needs: where the fastenings are, how fast they move, and how open it is. */
+class Fields {
+  readonly place: THREE.BufferAttribute
+  readonly speed: THREE.BufferAttribute
+  readonly open: THREE.BufferAttribute
+  constructor(points: number, usage: THREE.Usage) {
+    const make = (size: number) => new THREE.BufferAttribute(new Float32Array(points * 2 * size), size).setUsage(usage)
+    this.place = make(THREADS); this.speed = make(THREADS); this.open = make(1)
+  }
+  write(i: number, ribbon: Ribbon, at: number) {
+    const j = Math.min(ribbon.length - 1, Math.max(0, at))
+    for (let side = 0; side < 2; side++) {
+      const v = i * 2 + side
+      for (let k = 0; k < THREADS; k++) {
+        this.place.array[v * THREADS + k] = ribbon.place[j * THREADS + k]
+        this.speed.array[v * THREADS + k] = ribbon.speed[j * THREADS + k]
+      }
+      this.open.array[v] = ribbon.open[j]
+    }
+  }
 }
 
-function write(out: Float32Array, i: number, s: Shape, at: number) {
-  const j = Math.min(s.height.length - 1, Math.max(0, at)), before = strokeStart(s.voiced, j)
-  const values = [s.height[j], ((s.height[j] - s.height[before]) * TRACE_RATE) / Math.max(1, j - before), s.loud[j], s.voiced[j]]
-  for (let side = 0; side < 2; side++) out.set(values, (i * 2 + side) * FIELDS)
-}
-
-/** A strip of points 100 a second. Where they fall on the circle is up to the shader, so the lap can stretch smoothly. */
-export class LineGeometry extends THREE.BufferGeometry {
+/** One strand's worth of points, 100 a second, drawn once for every strand. The shader decides where each strand runs. */
+export class LineGeometry extends THREE.InstancedBufferGeometry {
   private written = 0
+  private readonly now: Fields
 
-  /** Points for a finished loop, optionally remembering how they looked while being drawn live, some frames earlier or later. */
-  constructor(points: number, finished?: Shape, live?: Shape, shift = 0) {
+  /** A finished loop, optionally remembering how it looked while being drawn live, some frames earlier or later. */
+  constructor(points: number, finished?: Ribbon, live?: Ribbon, shift = 0) {
     super()
-    const when = new Float32Array(points * 4), now = new Float32Array(points * 2 * FIELDS), was = new Float32Array(points * 2 * FIELDS)
-    const index: number[] = []
+    const when = new Float32Array(points * 4), index: number[] = []
+    this.now = new Fields(points, finished ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage)
+    const was = finished && live?.length ? new Fields(points, THREE.StaticDrawUsage) : this.now
     for (let i = 0; i < points; i++) {
       when.set([i / TRACE_RATE, -1, i / TRACE_RATE, 1], i * 4)
-      if (finished) write(now, i, finished, i)
-      if (finished) write(was, i, live ?? finished, live ? i + shift : i)
+      if (finished) this.now.write(i, finished, i)
+      if (was !== this.now) was.write(i, live!, i + shift)
       if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2)
     }
     this.setAttribute('when', new THREE.BufferAttribute(when, 2))
-    this.setAttribute('now', new THREE.BufferAttribute(now, FIELDS).setUsage(finished ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage))
-    this.setAttribute('was', new THREE.BufferAttribute(was, FIELDS))
+    this.setAttribute('nowPlace', this.now.place); this.setAttribute('nowSpeed', this.now.speed); this.setAttribute('nowOpen', this.now.open)
+    this.setAttribute('wasPlace', was.place); this.setAttribute('wasSpeed', was.speed); this.setAttribute('wasOpen', was.open)
+    const strands = Float32Array.from({ length: STRANDS * 2 }, (_, i) => (i % 2 ? (Math.floor(i / 2) * 0.618) % 1 : (i / 2 / (STRANDS - 1)) * 2 - 1))
+    this.setAttribute('strand', new THREE.InstancedBufferAttribute(strands, 2))
+    this.instanceCount = STRANDS
     this.setIndex(index)
     this.setDrawRange(0, finished ? Infinity : 0)
   }
 
-  /** Add whatever the live line has committed since last time. */
-  extend(live: LiveLine) {
-    if (live.length === this.written) return
-    const now = this.getAttribute('now') as THREE.BufferAttribute
-    for (let i = this.written; i < live.length; i++) write(now.array as Float32Array, i, live, i)
-    now.clearUpdateRanges()
-    now.addUpdateRange(this.written * 2 * FIELDS, (live.length - this.written) * 2 * FIELDS)
-    now.needsUpdate = true
-    this.written = live.length
-    this.setDrawRange(0, Math.max(0, live.length - 1) * 6)
+  /** Add whatever has been drawn since last time. What is already there is never touched. */
+  extend(ribbon: Ribbon) {
+    if (ribbon.length === this.written) return
+    for (let i = this.written; i < ribbon.length; i++) this.now.write(i, ribbon, i)
+    for (const a of [this.now.place, this.now.speed, this.now.open]) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(this.written * 2 * a.itemSize, (ribbon.length - this.written) * 2 * a.itemSize)
+      a.needsUpdate = true
+    }
+    this.written = ribbon.length
+    this.setDrawRange(0, Math.max(0, ribbon.length - 1) * 6)
   }
 }

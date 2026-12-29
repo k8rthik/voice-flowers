@@ -3,7 +3,8 @@ import { Flower, QUALITY, type Moment } from './flower.ts'
 import { Orbit } from './orbit.ts'
 import { between, inTheMoment, formOf, type Form } from './form.ts'
 import type { LiveLine } from './live-line.ts'
-import { TRACE_RATE, driftAt, sample, spokenSpan, swellOf, type Trace } from './trace.ts'
+import { loopSpan } from './ribbon.ts'
+import { TRACE_RATE, driftAt, sample, swellOf, type Trace } from './trace.ts'
 import type { Voice } from './voice.ts'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -18,7 +19,7 @@ export type Pen =
   | { kind: 'live'; line: LiveLine }
   | { kind: 'drawn' }
 
-const PLAIN: Form = formOf({ version: 4, traits: { pitch: 0.4, melody: 0.4, tone: 0.5, breath: 0.6, pace: 0.5 }, fingerprint: [0.5, 0.5, 0.5, 0.5] })
+const PLAIN: Form = formOf({ version: 4, traits: { pitch: 0.4, melody: 0.4, tone: 0.5, breath: 0.15, pace: 0.5 }, fingerprint: [0.5, 0.5, 0.5, 0.5] })
 
 /** Owns the flower on screen and eases it between states. The rest of the page only says what should be true. */
 export class Stage {
@@ -42,7 +43,7 @@ export class Stage {
   private covered = { bottom: 0, right: 0 }
   private shift = { x: 0, y: 0, scale: 1 }
   private ratio = Math.min(devicePixelRatio, 2)
-  private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, settle: 1, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
+  private moment: Moment = { time: 0, grow: BUD, colour: 0, line: 0, drawn: 0, lap: 1, settle: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, yaw: 0, pitch: 0, zoom: 1 }
   private last = performance.now()
   private readonly paces: number[] = []
 
@@ -63,17 +64,17 @@ export class Stage {
   setTrace(trace: Trace, live?: LiveLine) {
     this.trace = trace
     this.swell = swellOf(trace) as Float32Array<ArrayBuffer>
-    const [from, to] = spokenSpan(trace)
+    const [from, frames] = loopSpan(trace)
     this.from = from / TRACE_RATE
-    this.lapGoal = (to - from) / TRACE_RATE
+    this.lapGoal = frames / TRACE_RATE
     this.flower.trace(trace, live)
     this.moment = { ...this.moment, settle: live ? 0 : 1, lap: live ? this.moment.lap : this.lapGoal }
   }
   /** An empty line, with room for this many seconds in a lap. */
   drawLive(line: LiveLine) {
     this.trace = null
-    this.lapGoal = line.capacity / TRACE_RATE
-    this.flower.beginLine(line.capacity)
+    this.lapGoal = line.ribbon.capacity / TRACE_RATE
+    this.flower.beginLine(line.ribbon.capacity)
     this.moment = { ...this.moment, line: 0, drawn: 0, lap: this.lapGoal, settle: 1, swell: 0 }
     this.pen = { kind: 'live', line }
     this.now = STILL
@@ -120,6 +121,7 @@ export class Stage {
       drawn: pen.kind === 'following' ? Math.max(0, at - this.from) : pen.kind === 'live' ? this.livePen(m.drawn, dt, pen.line) : pen.kind === 'drawn' ? m.drawn + dt * 3 : m.drawn,
       lap: Math.abs(m.lap - this.lapGoal) < 0.005 ? this.lapGoal : towards(m.lap, this.lapGoal, 3),
       settle: towards(m.settle, 1, 3),
+      pinch: towards(m.pinch, listening ? 1 : 0, 3),
       ahead: towards(m.ahead, pen.kind === 'following' ? 0.05 : 0, 3),
       swell: pen.kind === 'live' ? towards(m.swell, heard, 8) : heard,
       listening: towards(m.listening, listening ? 1 : 0, 2.5),
@@ -134,7 +136,7 @@ export class Stage {
 
   /** Sound arrives in bursts, so the pen keeps its own steady pace and only leans towards what has been committed. */
   private livePen(drawn: number, dt: number, line: LiveLine) {
-    const ready = line.length / TRACE_RATE, slack = ready - drawn
+    const ready = line.ribbon.length / TRACE_RATE, slack = ready - drawn
     return Math.min(ready, drawn + dt * (slack > 0.5 ? 4 : 1 + 2 * (slack - 0.06)))
   }
 

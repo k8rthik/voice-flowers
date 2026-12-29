@@ -15,7 +15,7 @@ export const SWELL = 1.1
 /** Gaps shorter than this, in hundredths of a second, are consonants. Longer ones are pauses. */
 const SHORT_GAP = 26
 /** Anything voiced for less than this is a click or a breath, not a stroke worth drawing. */
-export const SPECK = 14
+const SPECK = 14
 
 function smooth(values: Float32Array, reach: number): Float32Array {
   const weights = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-(((i - reach) / (reach * 0.5)) ** 2) / 2))
@@ -70,20 +70,6 @@ export function lineOf({ f0, level }: Listening): Line {
 export function spokenSpan({ voiced }: Pick<Line, 'voiced'>): readonly [from: number, to: number] {
   const from = voiced.findIndex(v => v > 0.5), to = voiced.findLastIndex(v => v > 0.5)
   return from < 0 ? [0, voiced.length - 1] : [from, to]
-}
-
-/** The spoken part of a line, with its end led back round to its beginning so that the circle closes. */
-export function closedLoop(line: Line): Line {
-  const [from, to] = spokenSpan(line), cut = (v: Float32Array) => v.slice(from, to + 1)
-  const height = cut(line.height), loud = cut(line.loud), voiced = cut(line.voiced), last = height.length - 1
-  const seam = Math.min(45, Math.floor(last * 0.12)), edge = Math.min(12, seam)
-  for (let k = 0; k <= seam; k++) {
-    const t = 1 - k / Math.max(1, seam), ease = t * t * (3 - 2 * t), i = last - k
-    height[i] += (height[0] - height[i]) * ease
-    loud[i] += (loud[0] - loud[i]) * ease
-    if (k <= edge) { voiced[i] = 1; voiced[k] = 1 }
-  }
-  return { seconds: height.length / TRACE_RATE, height, loud, voiced }
 }
 
 /** Loudness as the petals feel it: a swell for each phrase, not a jolt for each syllable. */
