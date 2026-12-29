@@ -1,6 +1,8 @@
 import './style.css'
 import { PIECE_SECONDS } from './analysis/print.ts'
 import type { Answer, Question } from './analysis.worker.ts'
+import { Gallery } from './gallery.ts'
+import { GalleryError, decode, flowerOf, isMine, remove, save, type Entry } from './gallery-store.ts'
 import { buildKey } from './key.ts'
 import type { LiveLine } from './live-line.ts'
 import { Microphone, MicrophoneError } from './microphone.ts'
@@ -11,7 +13,7 @@ import { poster } from './poster.ts'
 import { Stage, phone } from './stage.ts'
 import type { Voice } from './voice.ts'
 
-type Scene = 'loading' | 'sealed' | 'gift' | 'invite' | 'listening' | 'growing' | 'flower' | 'trouble'
+type Scene = 'loading' | 'sealed' | 'gift' | 'invite' | 'listening' | 'growing' | 'flower' | 'gallery' | 'trouble'
 
 /** The words at the bottom of each scene, which the flower stays above. */
 const SPACE: Partial<Record<Scene, string>> = { gift: 'gift', invite: 'invite', listening: 'listening', growing: 'listening', flower: 'controls' }
@@ -144,6 +146,8 @@ function showGift(payload: Payload) {
   const { present } = start()
   present(payload.voice, payload.recording)
   if (!payload.recording) find('begin').textContent = 'See it open'
+  find('add').hidden = true
+  find('visit').hidden = true
   find('title').textContent = document.title = payload.title
   find('again').hidden = true
   setScene('gift')
@@ -153,12 +157,20 @@ function showGift(payload: Payload) {
 function openStudio() {
   /* From the first word to the open flower the circle must not change size, so all of it is framed the same way. */
   SPACE.flower = 'listening'
-  const { stage, present, open, play, hush } = start()
+  const app = start(), { stage, present, open, play, hush } = app
   let analyst: Worker | null = null
   let turn = 0
+  let grown: Grown | null = null
+  const gallery = tendGallery(app, () => grown, () => { if (grown) { showOwn(grown); return } invite() })
+  const showOwn = (own: Grown) => {
+    present(own.voice, own.recording, own.line)
+    stage.pen = { kind: 'drawn' }
+    open()
+  }
 
   const invite = (note = '') => {
     hush()
+    grown = null
     stage.opened = false; stage.coloured = false; stage.pen = { kind: 'away' }
     stage.become(null)
     find('invite-note').textContent = note
@@ -219,10 +231,12 @@ function openStudio() {
       analyst.terminate(); analyst = null
       return invite('The flower could not be grown. Check your connection and try again.')
     }
-    present(answer.voice, { trace: answer.trace, audio }, microphone.line)
+    grown = { voice: answer.voice, recording: { trace: answer.trace, audio }, line: microphone.line, print: answer.print, entry: null }
+    present(grown.voice, grown.recording, grown.line)
+    gallery.offer()
     open()
     /* Let it open first, then play, unless they have already chosen something themselves. */
-    const waiting = setTimeout(() => { removeEventListener('pointerdown', stay); play(0) }, 2600)
+    const waiting = setTimeout(() => { removeEventListener('pointerdown', stay); if (inScene('flower')) play(0) }, 2600)
     const stay = () => clearTimeout(waiting)
     addEventListener('pointerdown', stay, { once: true })
     addEventListener('keydown', stay, { once: true })
@@ -233,6 +247,93 @@ function openStudio() {
   find('record').addEventListener('click', () => void once())
   find('again').addEventListener('click', () => invite())
   invite()
+  if (new URLSearchParams(location.search).has('gallery')) gallery.enter()
+}
+
+/** The flower someone has just grown, and its place in the gallery if they have given it one. */
+interface Grown { voice: Voice; recording: Recording; line: LiveLine; print: Float32Array; entry: Entry | null }
+
+/** Everything to do with other people's flowers: looking round them, adding yours, and taking it away again. */
+function tendGallery({ stage, present, open, hush }: ReturnType<typeof start>, own: () => Grown | null, leave: () => void) {
+  let looking: Entry | null = null
+  const adding = find<HTMLButtonElement>('add'), visiting = find('visit'), note = find('note')
+  const gallery = new Gallery(find('gallery'), entry => {
+    looking = entry
+    hush()
+    stage.pen = { kind: 'away' }
+    stage.startAfresh()
+    present(decode(entry.shape), null)
+    stage.paused = false
+    show()
+    open()
+  })
+  const say = (words: string) => { note.textContent = words }
+
+  /* Which buttons make sense depends on whose flower it is. */
+  const show = () => {
+    find('again').hidden = !!looking
+    adding.hidden = !!looking
+    find('remove').hidden = !looking || !isMine(looking.id)
+    visiting.textContent = looking ? 'Back to the gallery' : 'Gallery'
+    say('')
+  }
+  const enter = (highlight?: string) => {
+    hush()
+    looking = null
+    stage.pen = { kind: 'away' }
+    setScene('gallery')
+    visiting.textContent = own() ? 'Back to your flower' : 'Grow yours'
+    /* Let the field fade in over the last flower before that one stops moving. */
+    setTimeout(() => { stage.paused = inScene('gallery') }, 900)
+    find('gallery').focus({ preventScroll: true })
+    void gallery.visit(highlight)
+  }
+  visiting.addEventListener('click', () => {
+    if (!inScene('gallery')) return enter(looking?.id)
+    stage.paused = false
+    stage.startAfresh()
+    document.documentElement.style.removeProperty('--tint')
+    show()
+    leave()
+    offer()
+  })
+  addEventListener('keydown', e => { if (e.key === 'Escape' && looking && inScene('flower') && !('key' in page.dataset)) enter(looking.id) })
+
+  /* A voice has one flower in the gallery. Recording again offers to put the new one in its place. */
+  const offer = () => {
+    const mine = own()
+    adding.disabled = false
+    adding.textContent = mine?.entry ? 'See it in the gallery' : mine && flowerOf(mine.print) ? 'Replace mine in the gallery' : 'Add to the gallery'
+  }
+  adding.addEventListener('click', async () => {
+    const mine = own()
+    if (!mine) return
+    if (mine.entry) return enter(mine.entry.id)
+    const replacing = flowerOf(mine.print) !== null
+    adding.disabled = true
+    adding.textContent = replacing ? 'Replacing' : 'Adding'
+    try {
+      mine.entry = await save(mine.voice, mine.print)
+      gallery.put(mine.entry)
+      say(replacing ? 'Replaced. Your last one is gone.' : 'Added. Only the numbers that draw it were saved, never your voice.')
+    } catch (error) {
+      say(error instanceof GalleryError ? error.message : 'It could not be added. Try again in a moment.')
+    }
+    offer()
+  })
+  find('remove').addEventListener('click', async () => {
+    if (!looking) return
+    const { id } = looking, mine = own()
+    try {
+      await remove(id)
+      gallery.drop(id)
+      if (mine?.entry?.id === id) mine.entry = null
+      enter()
+    } catch (error) {
+      say(error instanceof GalleryError ? error.message : 'It could not be removed. Try again in a moment.')
+    }
+  })
+  return { enter, offer }
 }
 
 /** Development only: "someone:03" tries a candidate recording before it is packed. */

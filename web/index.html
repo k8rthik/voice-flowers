@@ -11,7 +11,10 @@
 <body data-scene="loading">
 <canvas id="flower" tabindex="0" role="img" aria-label="A glowing flower of silk threads, shaped by a voice. Arrow keys turn it."></canvas>
 
-<a id="home" href="https://www.keerthik.dev/">keerthik.dev</a>
+<nav>
+  <a id="home" href="https://www.keerthik.dev/">keerthik.dev</a>
+  <button id="visit">Gallery</button>
+</nav>
 
 <form id="gate" class="scene" autocomplete="off">
   <label for="passcode">Passcode</label>
@@ -44,7 +47,9 @@
   <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on-paused" d="M7 4.5v15l12.5-7.5z"/><path class="on-playing" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
   <button id="explain" aria-expanded="false" aria-controls="key">What shapes it</button>
   <button id="photo">Save a photo</button>
+  <button id="add">Add to the gallery</button>
   <button id="again">Record again</button>
+  <button id="remove" hidden>Remove from the gallery</button>
   <p id="note" role="status"></p>
 </footer>
 
@@ -52,6 +57,11 @@
   <header><h2>What shapes it</h2><button id="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div id="traits"></div>
 </aside>
+<main id="gallery" class="scene" tabindex="-1">
+  <header><h1>Gallery</h1><p>Every flower here grew from someone’s voice.</p></header>
+  <div id="row"></div>
+  <p id="gallery-note" role="status"></p>
+</main>
 <p id="trouble" class="scene" role="alert"></p>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -4,6 +4,7 @@ import { downsampler } from './analysis/downsample.ts'
 import { PitchFinder, SAMPLE_RATE } from './analysis/pitch.ts'
 import { TRAITS, listen, measure } from './analysis/traits.ts'
 import { voiceprintFeatures } from './analysis/voiceprint.ts'
+import { decode, encode } from './gallery-store.ts'
 import { fetchLetter } from './payload.ts'
 import population from './population.json'
 import { MOST_PETALS, MOST_RINGS, between, formOf, inTheMoment, shapeOf } from './form.ts'
@@ -229,6 +230,15 @@ describe('the ribbon', () => {
     const loop = loopOf(lineOf(halting())), end = loop.length - 1
     expect(loop.open[end]).toBeCloseTo(loop.open[0], 3)
     for (let k = 0; k < 4; k++) { expect(loop.place[end * 4 + k]).toBeCloseTo(loop.place[k], 2); expect(loop.speed[end * 4 + k]).toBeCloseTo(loop.speed[k], 1) }
+  })
+})
+
+describe('the gallery', () => {
+  it('sends nine whole numbers and nothing else, and they draw the same flower', () => {
+    const v: Voice = { version: 4, traits: { pitch: 0.7391, melody: 0.4184, tone: 0.5275, breath: 0.5447, pace: 0.9169 }, fingerprint: [0.1234, 0.9999, 0, 1] }
+    expect(encode(v)).toEqual([739, 418, 528, 545, 917, 123, 1000, 0, 1000])
+    expect(formOf(decode(encode(v))).petals).toBe(formOf(v).petals)
+    expect(Math.abs(formOf(decode(encode(v))).rimHue - formOf(v).rimHue)).toBeLessThan(0.5)
   })
 })
 

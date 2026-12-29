@@ -10,6 +10,19 @@ it round, and it eases home in the pauses.
 
 Recordings are analysed in the browser and never leave it.
 
+## The gallery
+
+Anyone can add their flower with one tap, and nothing is added unless they do. What is sent is nine whole numbers: the
+five traits and four for the fingerprint, which are enough to draw the flower and far too few to recognize a voice.
+
+A voice has one flower. The full voiceprint is remembered only in the browser it was recorded in, where it is compared
+with the next recording, so the same voice is offered a replacement and a friend on the same phone gets their own. A
+voice on a new device cannot be recognized, because that would mean keeping voiceprints.
+
+The page expects `/api/voice-flowers` on the site that serves it: `GET ?before=` lists, `POST { shape }` adds and returns
+`{ id, key }`, `PUT { id, key, shape }` replaces, and `DELETE { id, key }` removes. Every reply is
+`{ success, data, error }`. In development it is passed on to a site running at `localhost:3000`.
+
 ## What shapes a flower
 
 There are no types of flower. Each one is a position in a single continuous space, so two similar voices always grow

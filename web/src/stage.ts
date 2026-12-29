@@ -29,6 +29,8 @@ export class Stage {
   coloured = false
   /** Something is being worked out, so the bud stirs. */
   waiting = false
+  /** Nothing is drawn while something else covers the stage. */
+  paused = false
   onFrame: (wall: number) => void = () => {}
   private readonly flower: Flower
   private form = PLAIN
@@ -85,6 +87,14 @@ export class Stage {
     this.flower.extendLine(line)
     this.pen = { kind: 'drawn' }
   }
+  /** Close to a bud with nothing left of the last flower, for when nobody can see it happen. */
+  startAfresh() {
+    this.opened = this.coloured = false
+    this.now = STILL
+    this.be(null)
+    this.moment = { ...this.moment, grow: BUD, colour: 0, line: 0, swell: 0, listening: 0 }
+  }
+
   keepClear(bottom: number, right: number) { this.covered = { bottom, right } }
 
   private framing() {
@@ -98,6 +108,7 @@ export class Stage {
     requestAnimationFrame(this.frame)
     const dt = Math.min(0.1, Math.max(0, (ms - this.last) / 1000)), wall = ms / 1000
     this.last = ms
+    if (this.paused) return
     this.onFrame(wall)
     const towards = (from: number, to: number, speed: number) => from + (to - from) * (1 - Math.exp(-dt * speed))
     const { pen, moment: m, trace } = this

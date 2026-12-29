@@ -10,7 +10,8 @@ import { Population, placeAmong, type Voice } from './voice.ts'
 
 /** Pieces arrive while someone talks, so that by the time they finish most of the work is done. */
 export type Question = { kind: 'begin' } | { kind: 'piece'; samples: Float32Array } | { kind: 'finish'; samples: Float32Array }
-export type Answer = { voice: Voice; trace: Trace } | { failed: 'quiet' | 'broken' }
+/** The voiceprint is for this browser alone, to know the same voice again. */
+export type Answer = { voice: Voice; trace: Trace; print: Float32Array } | { failed: 'quiet' | 'broken' }
 
 ort.env.wasm.wasmPaths = { wasm: runtime }
 ort.env.wasm.numThreads = 1
@@ -31,7 +32,7 @@ async function grow(samples: Float32Array): Promise<Answer> {
   if (!found) return { failed: 'quiet' }
   const print = prints.length ? together(prints) : await printOf(samples, voiceprint)
   if (!print) return { failed: 'quiet' }
-  return { voice: placeAmong(crowd, found.traits, print), trace: traceOf(samples, heard) }
+  return { voice: placeAmong(crowd, found.traits, print), trace: traceOf(samples, heard), print }
 }
 
 /* One thing at a time, in the order it was asked. */

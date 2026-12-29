@@ -14,13 +14,15 @@ button { background: none; border: 0; cursor: pointer; min-height: 44px; }
 h1 { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3rem); font-weight: 270; line-height: 1.15; text-wrap: balance; }
 h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem); font-weight: 290; line-height: 1.25; text-wrap: balance; }
 
-#home { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 0.6rem); left: 1.2rem; min-height: 44px; display: flex; align-items: center; color: var(--soft); text-decoration: none; transition: color 0.3s; }
-#home:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 0.25em; }
+nav { position: fixed; z-index: 2; top: calc(env(safe-area-inset-top) + 0.6rem); left: 1.2rem; right: 1.2rem; display: flex; justify-content: space-between; pointer-events: none; transition: opacity 0.3s; }
+nav a, nav button { pointer-events: auto; min-height: 44px; display: flex; align-items: center; padding: 0; color: var(--soft); text-decoration: none; transition: color 0.3s; }
+nav a:hover, nav button:hover { color: var(--ink); }
+[data-scene='listening'] nav button, [data-scene='growing'] nav button, [data-scene='gift'] nav button, [data-scene='sealed'] nav button, [data-scene='loading'] nav button, [data-key] nav button { visibility: hidden; }
 
 /* Words leave before the next ones arrive, so they never overlap. */
 .scene { position: fixed; left: 0; right: 0; opacity: 0; visibility: hidden; transition: opacity 0.22s ease, visibility 0.22s; }
 [data-scene='sealed'] #gate, [data-scene='gift'] #gift, [data-scene='invite'] #invite, [data-scene='listening'] #listening,
-[data-scene='growing'] #growing, [data-scene='flower'] #controls, [data-scene='trouble'] #trouble { opacity: 1; visibility: visible; transition: opacity 0.6s ease 0.25s, visibility 0s 0.25s; }
+[data-scene='growing'] #growing, [data-scene='flower'] #controls, [data-scene='gallery'] #gallery, [data-scene='trouble'] #trouble { opacity: 1; visibility: visible; transition: opacity 0.6s ease 0.25s, visibility 0s 0.25s; }
 .low { bottom: max(6vh, calc(env(safe-area-inset-bottom) + 1.5rem)); padding: 0 1.5rem; text-align: center; pointer-events: none; }
 .low button { pointer-events: auto; margin-top: 0.9rem; }
 .low p { color: var(--soft); margin-top: 0.35rem; }
@@ -65,6 +67,21 @@ h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem); font-weight: 290; line-he
 .back { position: sticky; bottom: 0; display: block; margin: 0 auto; padding: 0.4rem 1.7rem 0.5rem; border-radius: 99px; color: #000; background: rgb(var(--tint)); }
 #trouble { top: 45%; text-align: center; padding: 0 2rem; }
 
+#gallery { --flower: min(56svh, 74vw, 34rem); inset: 0; display: flex; flex-direction: column; background: #000; text-align: center; }
+#gallery:focus { outline: none; }
+#gallery header { padding: calc(env(safe-area-inset-top) + clamp(4rem, 9svh, 6rem)) 1.5rem 0; }
+#gallery header p, #gallery-note { color: var(--soft); }
+#gallery header p { margin-top: 0.4rem; }
+/* One row, with a flower's worth of darkness between flowers. The first and last can both come to the middle. */
+#row { flex: 1; min-height: 0; display: flex; align-items: center; gap: clamp(3rem, 11vw, 11rem); padding: 0 calc(50vw - var(--flower) / 2); overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
+#row::-webkit-scrollbar { display: none; }
+#row button { position: relative; flex: none; width: var(--flower); height: var(--flower); padding: 0; scroll-snap-align: center; opacity: var(--near, 1); transform: scale(calc(0.7 + 0.3 * var(--near, 1))); }
+/* The glow fades out before the edge of its picture, so no edge shows. */
+#row canvas { position: absolute; left: -9%; top: -9%; width: 118%; height: 118%; pointer-events: none; -webkit-mask: radial-gradient(closest-side, #000 72%, transparent 99%); mask: radial-gradient(closest-side, #000 72%, transparent 99%); opacity: 0; transition: opacity 0.9s ease; }
+#row .drawn canvas { opacity: 1; }
+#row span { position: absolute; left: 0; right: 0; bottom: -1.6rem; }
+#row i { flex: none; width: 1px; height: 1px; margin-left: calc(-1 * clamp(3rem, 11vw, 11rem)); }
+#gallery-note { position: absolute; left: 1.5rem; right: 1.5rem; top: 50%; pointer-events: none; }
 @media (min-width: 761px) { [data-key] #controls { right: 24rem; } }
 @media (max-width: 760px) {
   #key { top: auto; left: 0; width: auto; height: 50dvh; padding: 0 1.4rem calc(env(safe-area-inset-bottom) + 1.5rem); transform: translateY(1.5rem); background: #000; }
