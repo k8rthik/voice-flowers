@@ -2,7 +2,7 @@ import './style.css'
 import { PIECE_SECONDS } from './analysis/print.ts'
 import type { Answer, Question } from './analysis.worker.ts'
 import { Gallery } from './gallery.ts'
-import { GalleryError, decode, flowerOf, isMine, remove, save, type Entry } from './gallery-store.ts'
+import { GalleryError, decode, encode, flowerOf, isMine, remove, save, shapeOfMine, type Entry } from './gallery-store.ts'
 import { buildKey } from './key.ts'
 import { relabel, tell } from './note.ts'
 import type { LiveLine } from './live-line.ts'
@@ -12,6 +12,7 @@ import { Player } from './player.ts'
 import { oklch, formOf } from './form.ts'
 import { shapeIn } from './link.ts'
 import { buildShare } from './share.ts'
+import { buildSwap } from './swap.ts'
 import { Stage, phone } from './stage.ts'
 import type { Voice } from './voice.ts'
 
@@ -267,7 +268,7 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     open()
     if (!sent) explain()
   }
-  const gallery = new Gallery(find('gallery'), entry => look(entry))
+  const gallery = new Gallery(find('gallery'), entry => look(entry)), compare = buildSwap(gallery.painter)
   const away = () => {
     looking = null
     if (sent) history.replaceState(null, '', location.pathname + location.search)
@@ -317,8 +318,11 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     const mine = own()
     if (!mine) return
     if (mine.entry) return enter(mine.entry.id)
-    const replacing = flowerOf(mine.print) !== null
+    const had = flowerOf(mine.print)
     adding.disabled = true
+    /* Both are shown first, and nothing changes unless the new one is chosen. If the old one has gone, there is nothing to compare. */
+    const old = had && (shapeOfMine(had) ?? await gallery.shapeOf(had)), replacing = old !== null
+    if (old && !(await compare(old, encode(mine.voice)))) { adding.disabled = false; return }
     relabel(adding, replacing ? 'Replacing' : 'Adding')
     try {
       mine.entry = await save(mine.voice, mine.print)

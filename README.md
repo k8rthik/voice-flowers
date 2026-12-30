@@ -16,7 +16,7 @@ Anyone can add their flower with one tap, and nothing is added unless they do. W
 five traits and four for the fingerprint, which are enough to draw the flower and far too few to recognize a voice.
 
 A voice has one flower. The full voiceprint is remembered only in the browser it was recorded in, where it is compared
-with the next recording, so the same voice is offered a replacement and a friend on the same phone gets their own. A
+with the next recording, so the same voice is shown its old and new flowers side by side to choose from, and a friend on the same phone gets their own. A
 voice on a new device cannot be recognized, because that would mean keeping voiceprints.
 
 The gallery drifts by itself in rows that loop: one row for up to six flowers, a second and a third as more arrive

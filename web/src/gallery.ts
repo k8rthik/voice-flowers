@@ -1,10 +1,9 @@
 import { Hand, stirred, type Stir } from './breeze.ts'
-import { Flower } from './flower.ts'
 import { formOf } from './form.ts'
 import { GalleryError, decode, isMine, list, type Entry } from './gallery-store.ts'
+import { Painter } from './painter.ts'
 import { lanesFor, lapOf, placeOf } from './lanes.ts'
 
-const SIZE = 720, QUALITY = { strands: 9000, segments: 64 }
 /** Pixels a second: slow enough to follow one flower across. */
 const DRIFT = 16
 /** Seconds a row rests after someone has moved it, or been brought to their own flower. */
@@ -25,8 +24,7 @@ interface Lane { element: HTMLElement; flowers: Shown[]; offset: number; speed: 
 export class Gallery {
   private readonly rows: HTMLElement
   private readonly note: HTMLElement
-  private readonly film = document.createElement('canvas')
-  private studio: Flower | null = null
+  readonly painter = new Painter()
   /** Newest first. */
   private all: Shown[] = []
   private lanes: Lane[] = []
@@ -71,6 +69,12 @@ export class Gallery {
   leave() {
     cancelAnimationFrame(this.frame)
     this.frame = 0
+  }
+
+  /** The shape of a flower in the gallery, fetched if it has not been seen yet. Null if it is not there. */
+  async shapeOf(id: string): Promise<number[] | null> {
+    const look = () => this.all.find(f => f.entry.id === id)?.entry.shape ?? null
+    return look() ?? (await this.gather(), look())
   }
 
   /** Put a flower at the front, as its owner has just added it. */
@@ -298,20 +302,7 @@ export class Gallery {
     }
   }
 
-  private paint(flower: Shown, stir: Stir | null, seconds: number) {
-    if (!this.studio) { this.studio = new Flower(this.film, QUALITY); this.studio.resize(SIZE, SIZE, 1) }
-    const strength = stir?.strength ?? 0
-    this.studio.shape(formOf(decode(flower.entry.shape)))
-    this.studio.draw({
-      time: 3, grow: 1, colour: 1, line: 0, drawn: 0, lap: 1, pinch: 0, ahead: 0, swell: 0, listening: 0, zoom: 1.12,
-      /* It leans a little towards the hand. */
-      yaw: 0.16 - 0.3 * strength * (stir?.x ?? 0), pitch: 0.36 - 0.3 * strength * (stir?.y ?? 0),
-      breeze: stir ? { angle: Math.atan2(-stir.y, stir.x), strength, seconds } : undefined,
-    })
-    const across = Math.min(SIZE, Math.ceil(this.size * 1.18 * Math.min(2, devicePixelRatio)))
-    if (flower.canvas.width !== across) flower.canvas.width = flower.canvas.height = across
-    flower.canvas.getContext('2d')?.drawImage(this.film, 0, 0, across, across)
-  }
+  private paint({ canvas, entry }: Shown, stir: Stir | null, seconds: number) { this.painter.paint(canvas, entry.shape, this.size, stir, seconds) }
 
   /** One at a time, a frame each, so the rows stay smooth. */
   private draw() {

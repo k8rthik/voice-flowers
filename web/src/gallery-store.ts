@@ -39,7 +39,7 @@ const send = (method: string, body: unknown): RequestInit => ({ method, headers:
  * Flowers added from this browser: the key that can change each one, and the voiceprint it grew from. The print never
  * leaves here. It is how the page knows a voice again, so that everyone has one flower however often they record.
  */
-const Own = z.record(z.string(), z.object({ key: z.string(), print: z.array(z.number()).length(VOICEPRINT_SIZE) }))
+const Own = z.record(z.string(), z.object({ key: z.string(), print: z.array(z.number()).length(VOICEPRINT_SIZE), shape: Entry.shape.shape.optional() }))
 type Own = z.infer<typeof Own>
 function owned(): Own {
   try { return Own.parse(JSON.parse(localStorage.getItem(MINE) ?? '{}')) } catch { return {} }
@@ -48,6 +48,8 @@ function owned(): Own {
 function remember(own: Own) {
   try { localStorage.setItem(MINE, JSON.stringify(own)) } catch (error) { console.warn('This browser will not remember which flower is yours.', error) }
 }
+/** How a flower added from here looked when it was. Not kept for the earliest ones. */
+export const shapeOfMine = (id: string) => owned()[id]?.shape ?? null
 export const isMine = (id: string) => id in owned()
 
 /** How alike two voiceprints must be to be one person. Tested on single recordings: 3 in 100 strangers pass. */
@@ -61,7 +63,7 @@ export function flowerOf(print: ArrayLike<number>): string | null {
 export const list = (before: string | null) => ask(Page, before ? `?before=${encodeURIComponent(before)}` : '')
 
 const Placed = z.object({ id: z.string() })
-const own = (id: string, key: string, print: ArrayLike<number>): Own => ({ ...owned(), [id]: { key, print: Array.from(print, v => Number(v.toFixed(4))) } })
+const own = (id: string, key: string, shape: number[], print: ArrayLike<number>): Own => ({ ...owned(), [id]: { key, shape, print: Array.from(print, v => Number(v.toFixed(4))) } })
 
 /** Give a voice its flower, or if it already has one, put this in its place. */
 export async function save(voice: Voice, print: ArrayLike<number>): Promise<Entry> {
@@ -70,7 +72,7 @@ export async function save(voice: Voice, print: ArrayLike<number>): Promise<Entr
     const { key } = owned()[had]
     try {
       await ask(Placed, '', send('PUT', { id: had, key, shape }))
-      remember(own(had, key, print))
+      remember(own(had, key, shape, print))
       return { id: had, shape }
     } catch (error) {
       if (!(error instanceof GalleryError) || error.status !== 404) throw error
@@ -78,7 +80,7 @@ export async function save(voice: Voice, print: ArrayLike<number>): Promise<Entr
     }
   }
   const { id, key } = await ask(Added, '', send('POST', { shape }))
-  remember(own(id, key, print))
+  remember(own(id, key, shape, print))
   return { id, shape }
 }
 
