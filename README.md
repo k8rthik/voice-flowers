@@ -82,7 +82,8 @@ In `web/`: `npm install`, then `npx vite --port 5199`.
 
 The last two read who to show from `data/voices/people.json`: `[{ "slug": "someone", "name": "Someone" }, ...]`.
 
-"Save a photo" exports a close-up with the five traits drawn underneath (`web/src/poster.ts`).
+"Share" makes a close-up with the five traits drawn underneath (`web/src/poster.ts`), to send, copy or save. Its link holds
+the nine numbers that draw the flower after a `#`, which browsers never send to a server (`web/src/link.ts`).
 
 `npm test` runs the tests. `node scripts/proof.ts` checks that a person keeps the same flower.
 

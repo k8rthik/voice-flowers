@@ -10,7 +10,8 @@ import { Microphone, MicrophoneError } from './microphone.ts'
 import { fetchLetter, type Payload, type Recording } from './payload.ts'
 import { Player } from './player.ts'
 import { oklch, formOf } from './form.ts'
-import { poster } from './poster.ts'
+import { shapeIn } from './link.ts'
+import { buildShare } from './share.ts'
 import { Stage, phone } from './stage.ts'
 import type { Voice } from './voice.ts'
 
@@ -124,24 +125,8 @@ function start() {
     if (stage.orbit.key(e)) e.preventDefault()
     if (e.key === ' ' && inScene('flower')) { toggle(); e.preventDefault() }
   })
-  find('photo').addEventListener('click', async () => {
-    tell('Developing')
-    await new Promise(r => setTimeout(r, 60))
-    try {
-      if (!key) return
-      const sheet = await poster(key.shown(), phone ? 1600 : 2400)
-      const photo = await new Promise<Blob | null>(done => sheet.toBlob(done, 'image/png'))
-      if (!photo) throw new Error('empty image')
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(photo)
-      link.download = 'voice-flower.png'
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
-      tell('Photo saved.', true)
-    } catch {
-      tell('This device could not make a photo. Take a screenshot instead.')
-    }
-  })
+  const share = buildShare(phone ? 1600 : 2400)
+  find('share').addEventListener('click', () => { if (!key) return; player?.pause(); void share(key.shown()) })
 
   return { stage, present, open, play, explain: () => setKey(true), hush: () => { setKey(false); player?.pause() } }
 }
@@ -251,9 +236,13 @@ function openStudio() {
   let busy = false
   const once = async () => { if (busy) return; busy = true; try { await record() } finally { busy = false } }
   find('record').addEventListener('click', () => void once())
-  find('again').addEventListener('click', () => invite())
+  find('again').addEventListener('click', () => { gallery.away(); invite() })
   invite()
   if (new URLSearchParams(location.search).has('gallery')) gallery.enter()
+  /* A link to one flower opens straight onto it. */
+  const linked = () => { const shape = shapeIn(location.hash); if (shape && !busy) gallery.show(shape) }
+  linked()
+  addEventListener('hashchange', linked)
 }
 
 /** The flower someone has just grown, and its place in the gallery if they have given it one. */
@@ -263,9 +252,12 @@ interface Grown { voice: Voice; recording: Recording; line: LiveLine; print: Flo
 function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof start>, own: () => Grown | null, leave: () => void) {
   let looking: Entry | null = null
   const adding = find<HTMLButtonElement>('add'), visiting = find('visit')
-  const gallery = new Gallery(find('gallery'), entry => {
+  /** The flower came from a link and not from the gallery, so whoever opened it may never have grown one. */
+  let sent = false
+  const look = (entry: Entry, fromLink = false) => {
     gallery.leave()
     looking = entry
+    sent = fromLink
     hush()
     stage.pen = { kind: 'away' }
     stage.startAfresh()
@@ -273,20 +265,28 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
     stage.paused = false
     show()
     open()
-    explain()
-  })
+    if (!sent) explain()
+  }
+  const gallery = new Gallery(find('gallery'), entry => look(entry))
+  const away = () => {
+    looking = null
+    if (sent) history.replaceState(null, '', location.pathname + location.search)
+    sent = false
+    show()
+  }
 
   /* Which buttons make sense depends on whose flower it is. */
   const show = () => {
-    find('again').hidden = !!looking
+    find('again').hidden = !!looking && !sent
+    find('again').textContent = sent ? 'Grow yours' : 'Record again'
     adding.hidden = !!looking
     find('remove').hidden = !looking || !isMine(looking.id)
-    visiting.textContent = looking ? 'Back to the gallery' : 'Gallery'
+    visiting.textContent = looking && !sent ? 'Back to the gallery' : 'Gallery'
     tell('')
   }
   const enter = (highlight?: string) => {
     hush()
-    looking = null
+    away()
     stage.pen = { kind: 'away' }
     setScene('gallery')
     visiting.textContent = own() ? 'Back to your flower' : 'Grow yours'
@@ -341,7 +341,7 @@ function tendGallery({ stage, present, open, explain, hush }: ReturnType<typeof 
       tell(error instanceof GalleryError ? error.message : 'It could not be removed. Try again in a moment.')
     }
   })
-  return { enter, offer }
+  return { enter, offer, away, show: (shape: number[]) => look({ id: '', shape }, true) }
 }
 
 /** Development only: "someone:03" tries a candidate recording before it is packed. */
