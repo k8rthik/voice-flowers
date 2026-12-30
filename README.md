@@ -26,6 +26,12 @@ The page expects `/api/voice-flowers` on the site that serves it: `GET ?before=`
 `{ id, key }`, `PUT { id, key, shape }` replaces, and `DELETE { id, key }` removes. Every reply is
 `{ success, data, error }`. In development it is passed on to a site running at `localhost:3000`.
 
+## Looking around it
+
+Drag to turn, and scroll or pinch to come closer to that spot. Drag with the right button, with Shift or with two fingers
+to move, and twist two fingers to roll. On a keyboard, arrows turn, Shift and arrows move, `+` and `-` zoom and `0`
+resets. The view stays where it is left (`view.ts` has the arithmetic, `orbit.ts` the hands).
+
 ## What shapes a flower
 
 There are no types of flower. Each one is a position in a single continuous space, so two similar voices always grow

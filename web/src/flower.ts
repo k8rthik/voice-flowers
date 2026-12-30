@@ -25,6 +25,9 @@ export interface Moment {
   yaw: number
   pitch: number
   zoom: number
+  /** Closer still, by lens and not by moving nearer, so nothing distorts and the petals never reach the eye. */
+  lens?: number
+  roll?: number
   breeze?: Breeze
 }
 
@@ -110,6 +113,7 @@ export class Flower {
   /** The last few sets of threads, so going back and forth between flowers does not make them again. */
   private readonly spun = new Map<string, readonly [silk: THREE.BufferGeometry, veil: THREE.BufferGeometry]>()
   private tilt = 0
+  private across = 1
 
   constructor(canvas: HTMLCanvasElement, private readonly quality: Quality) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
@@ -201,13 +205,10 @@ export class Flower {
     this.composer.setSize(width, height)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
-    const across = Math.min(width, height) * pixelRatio
+    const across = this.across = Math.min(width, height) * pixelRatio
     this.shared.uViewport.value.set(width * pixelRatio, height * pixelRatio)
-    this.shared.uPixel.value = across / 900
     /* About a pixel and a half on a small screen, and a fine hair on a large one. */
     this.line.material.uniforms.uHair.value = Math.max(0.0021, 1.9 / across)
-    this.silk.material.uniforms.uWidth.value = Math.max(1.15, across / 900)
-    this.veil.material.uniforms.uWidth.value = across / 42
   }
 
   /** Slide the flower off centre, as fractions of the screen: left by x, up by y. */
@@ -226,6 +227,13 @@ export class Flower {
     this.camera.up.set(0, 1, 0)
     this.camera.position.set(sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch)).multiplyScalar(distance)
     this.camera.lookAt(0, 0, 0.12 + 0.3 * furled)
+    const lens = m.lens ?? 1
+    if (m.roll) this.camera.rotateZ(m.roll)
+    if (this.camera.zoom !== lens) { this.camera.zoom = lens; this.camera.updateProjectionMatrix() }
+    /* Threads thicken as they come closer, but less than the flower grows, so there is finer silk to find. */
+    this.silk.material.uniforms.uWidth.value = Math.max(1.15, this.across / 900) * Math.sqrt(Math.max(1, lens))
+    this.veil.material.uniforms.uWidth.value = (this.across / 42) * lens
+    this.shared.uPixel.value = (this.across / 900) * lens
     const s = this.shared, l = this.line.material.uniforms
     s.uTime.value = this.finish.uniforms.uTime.value = m.time
     s.uGrow.value = m.grow

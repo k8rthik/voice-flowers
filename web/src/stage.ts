@@ -102,6 +102,7 @@ export class Stage {
   /** Close to a bud with nothing left of the last flower, for when nobody can see it happen. */
   startAfresh() {
     this.opened = this.coloured = false
+    this.orbit.home(true)
     this.now = STILL
     this.be(null)
     this.moment = { ...this.moment, grow: BUD, colour: 0, line: 0, swell: 0, listening: 0 }
@@ -131,8 +132,12 @@ export class Stage {
       this.form = settled ? this.goal : next
     }
     const goal = this.framing()
+    const { view } = this.orbit
     this.shift = { x: towards(this.shift.x, goal.x, 4), y: towards(this.shift.y, goal.y, 4), scale: towards(this.shift.scale, goal.scale, 4) }
+    this.orbit.centre = { x: innerWidth * (0.5 - this.shift.x), y: innerHeight * (0.5 - this.shift.y) }
     this.orbit.step(dt)
+    /* Looking closely, the idle sway would be a lurch. */
+    const sway = calm ? 0 : 1 / Math.max(1, view.zoom)
 
     const at = pen.kind === 'following' ? pen.at(wall) : 0
     const listening = pen.kind === 'following' || pen.kind === 'live'
@@ -155,11 +160,13 @@ export class Stage {
       ahead: towards(m.ahead, pen.kind === 'following' ? 0.05 : pen.kind !== 'drawn' ? 0 : m.drawn < m.lap ? m.ahead : 0.52, 3),
       swell: pen.kind === 'live' ? towards(m.swell, heard, 8) : heard,
       listening: towards(m.listening, listening ? 1 : 0, 2.5),
-      yaw: this.orbit.yaw + (calm ? 0 : 0.05 * Math.sin(time * 0.17)),
-      pitch: this.orbit.pitch + (calm ? 0 : 0.03 * Math.sin(time * 0.13)),
-      zoom: this.orbit.zoom,
+      yaw: view.yaw + sway * 0.05 * Math.sin(time * 0.17),
+      pitch: view.pitch + sway * 0.03 * Math.sin(time * 0.13),
+      zoom: 1,
+      lens: view.zoom,
+      roll: view.roll,
     }
-    this.flower.aim(this.shift.x, this.shift.y)
+    this.flower.aim(this.shift.x - view.x / innerWidth, this.shift.y - view.y / innerHeight)
     this.ruffle(dt)
     this.flower.draw({ ...this.moment, breeze: this.stir ? { angle: Math.atan2(this.stir.y, this.stir.x), strength: this.stir.strength * (1 - 0.6 * this.moment.listening), seconds: wall } : undefined, zoom: this.moment.zoom * this.shift.scale })
     this.keepPace(dt)

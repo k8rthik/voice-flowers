@@ -44,7 +44,12 @@ function start() {
 
   /* Playing back. The pen follows the sound, and leaves its line behind when it is done. */
   let wasPlaying = false
+  const home = find('recentre')
+  find('closer').addEventListener('click', () => stage.orbit.zoom(1))
+  find('further').addEventListener('click', () => stage.orbit.zoom(-1))
+  home.addEventListener('click', () => stage.orbit.home())
   stage.onFrame = () => {
+    home.toggleAttribute('data-away', stage.orbit.away)
     const playing = player?.playing ?? false
     if (playing === wasPlaying) return
     wasPlaying = playing
@@ -113,9 +118,10 @@ function start() {
     if (stage.orbit.dragged) return
     if (inScene('gift')) { open(); play(0) } else if (inScene('flower') && !('key' in page.dataset)) toggle()
   })
+  /* The keys work without choosing the flower first, as long as nothing else wants them. */
+  addEventListener('keydown', e => { if (e.target === page && inScene('flower') && stage.orbit.key(e)) e.preventDefault() })
   canvas.addEventListener('keydown', e => {
-    const turns: Record<string, readonly [number, number]> = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }
-    if (turns[e.key]) { stage.orbit.nudge(...turns[e.key]); e.preventDefault() }
+    if (stage.orbit.key(e)) e.preventDefault()
     if (e.key === ' ' && inScene('flower')) { toggle(); e.preventDefault() }
   })
   find('photo').addEventListener('click', async () => {
@@ -170,6 +176,7 @@ function openStudio() {
   const invite = (note = '') => {
     hush()
     grown = null
+    stage.orbit.home()
     stage.opened = false; stage.coloured = false; stage.pen = { kind: 'away' }
     stage.become(null)
     find('invite-note').textContent = note
